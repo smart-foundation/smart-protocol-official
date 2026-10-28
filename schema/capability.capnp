@@ -49,6 +49,41 @@
 # operation on a target, all of it had to be implemented and kept
 # consistent, and a 2046 system gains nothing from it. Attenuation and
 # transfer, both typed and both error-honest, cover the real cases.
+#
+# ── H7: ENROLLMENT — THE FIRST CAPABILITY ─────────────────────────────
+#
+# THE HOLE THIS CLOSES: a peer that holds nothing could obtain nothing.
+# `issue @0` says so out loud — "caller must hold authority by some
+# out-of-band mechanism" — which is honest, but leaves the protocol with
+# no contract-defined way to ACQUIRE the first authority. Enrollment is
+# that way, and it is the whole flow in four steps:
+#
+#     request → approve/deny → scoped, expiring grant → receipt
+#
+# The requester submits what it wants and what it can prove; the
+# provider decides; the decision comes back as a grant with an expiry,
+# and the decision itself is recorded as the tree's canonical audit
+# entry.
+#
+# WHAT ENROLLMENT IS NOT — each of these would be a SECOND AUTHORITY
+# GRAMMAR, which the doctrine forbids and E11 measures:
+#
+#   - not a role model: no uid, no gid, no `CAP_*` flag, no role
+#     string, no group name;
+#   - not a location model: a path, a socket name or a bus name is a
+#     PLACE, not a permission, and none of them is an input here;
+#   - not a peer-identity model: the requester proves what it can
+#     prove (an opaque `proof` the provider evaluates), and the
+#     provider binds the grant to the HOLDER OF THE ENROLLMENT
+#     REFERENCE — not to a name it was told to trust.
+#
+# THE PAIR WITH H0 (discovery.capnp): the provider ANNOUNCES itself
+# with an attestation; the peer OBSERVES the announcement, verifies the
+# attestation, learns the provider's address FROM THE ANNOUNCEMENT,
+# reaches the provider's capability service there, and enrolls THERE.
+# The first grant flows from the provider's capability service — never
+# from a path, never from a pre-shared path assumption, never from a
+# peer-identity string.
 # ═══════════════════════════════════════════════════════════════════════
 
 using T = import "types.capnp";
@@ -198,6 +233,15 @@ struct Audit {
 interface CapabilityService {
     # Issue a fresh capability from scratch (caller must hold authority by
     # some out-of-band mechanism; this is the genesis point).
+    #
+    # H7: the contract now defines that out-of-band mechanism —
+    # `enroll @16` below is the enrollment path a peer that holds
+    # NOTHING uses, and `enrollmentAdmin @17` is who decides it. An
+    # implementation that exposes `issue` without that precondition
+    # bypasses enrollment; the precondition is stated here and is
+    # recorded as residual risk in the H7 receipt, because re-gating an
+    # existing ordinal is a wire change this append-only wave does not
+    # make.
     issue @0 (request :IssueRequest) -> (issued :Capability);
 
     # Verify a capability proves a requested operation on a target.
@@ -248,6 +292,18 @@ interface CapabilityService {
 
     # Generate a compliance report for a time window.
     generateComplianceReport @15 (windowStart :T.Timestamp, windowEnd :T.Timestamp) -> (report :ComplianceReport);
+
+    # ── H7: the first capability ─────────────────────────────────────
+    # Request authority for the first time. The requester holds
+    # NOTHING: it names what it wants, proves what it can, and the
+    # provider decides. The decision arrives on the returned
+    # enrollment reference — a reference, a bounded pull and a cancel,
+    # the tree's one subscription model.
+    enroll @16 (request :EnrollmentRequest) -> (enrollment :Enrollment);
+
+    # The gated approval surface. Holding the returned reference IS
+    # the authority to decide enrollments; no method takes a token.
+    enrollmentAdmin @17 (authority :Capability) -> (admin :EnrollmentAdmin);
 }
 
 # Cascade control for revocation.
@@ -402,6 +458,13 @@ enum AuditEventType {
     groupModified @8;
     snapshotTaken @9;
     custom @10;
+    # H7 (enrollment). APPENDED, never renumbered: `custom @10` stays
+    # exactly where it was and remains the catch-all — these three are
+    # named instances of it, and named instances take fresh ordinals
+    # because ordinals never move.
+    enrollmentRequested @11;
+    enrollmentApproved @12;
+    enrollmentDenied @13;
 }
 
 struct AuditFilter {
@@ -476,4 +539,182 @@ enum ComplianceSeverity {
     warning @1;
     critical @2;
     custom @3;
+}
+
+# ═══════════════════════════════════════════════════════════════════════
+# H7 — ENROLLMENT: HOW A NEW PEER OBTAINS ITS FIRST CAPABILITY
+#
+# The shapes behind `enroll @16` and `enrollmentAdmin @17`. The file's
+# header states the doctrine; this section is the shape.
+# ═══════════════════════════════════════════════════════════════════════
+
+# The request a new peer submits when it holds nothing yet.
+struct EnrollmentRequest {
+    # The target the grant should cover — the same free-form target
+    # vocabulary `IssueRequest.target` uses. The backend resolves it;
+    # the protocol never says what a target means.
+    target @0 :Text;
+    # The operations requested: the canonical authority algebra, never
+    # a list of strings.
+    operations @1 :List(Operation);
+    # The scope requested. The provider may narrow it; it should not
+    # grant more than was asked for.
+    constraints @2 :Constraints;
+    # When the grant should die. A first grant is ALWAYS expiring: an
+    # approval that states no expiry is refused, because an eternal
+    # first capability is exactly what this surface exists to
+    # prevent. The issued capability carries it in `Capability.expiry`.
+    expiresAt @3 :T.Timestamp;
+    # The proof the requester presents. The protocol names no form: a
+    # signed challenge response, an attestation quote, a pairing
+    # secret — whatever the provider's policy accepts. Opaque, and a
+    # DataHandle because it may be large.
+    proof @4 :T.DataHandle;
+    # Context for the approver (why, for what, what to show the human).
+    # Never authority.
+    metadata @5 :T.StringMap;
+}
+
+# The terms of a grant: what is allowed, and for how long.
+struct EnrollmentGrantTerms {
+    # The operations granted — a subset of what the request asked for.
+    operations @0 :List(Operation);
+    # The scope granted: which subtree, which rate, whether the holder
+    # may pass it on. The same `Constraints` shape every other grant
+    # carries.
+    constraints @1 :Constraints;
+    # When the grant dies. ALWAYS set: the same pairing
+    # `RefreshRequest` uses (`newExpiry` + `tighterConstraints`), for
+    # the same reason — a lifetime stated once and carried in
+    # `Capability.expiry`.
+    expiresAt @2 :T.Timestamp;
+    # Free-form metadata. Never authority.
+    metadata @3 :T.StringMap;
+}
+
+# An approved enrollment: the grant, and the receipt that records it.
+struct EnrollmentGrant {
+    # The grant itself: a `Capability`, like every other authority in
+    # the protocol. Scoped by its constraints; dead at its expiry.
+    capability @0 :Capability;
+    # The canonical audit receipt — `AuditEntry`, the tree's ONE
+    # authority audit shape. The receipt is the tree's grammar USED,
+    # not a bespoke enrollment receipt.
+    receipt @1 :AuditEntry;
+    # Free-form metadata. Never authority.
+    metadata @2 :T.StringMap;
+}
+
+# A refused enrollment: the reason the requester sees, and the receipt
+# the auditor reads. A denial is auditable too.
+struct EnrollmentDenial {
+    # Why the request was refused. The reason IS the answer; a denial
+    # with no reason is not honest.
+    reason @0 :Text;
+    # The canonical audit receipt for the refusal.
+    receipt @1 :AuditEntry;
+    # Free-form metadata. Never authority.
+    metadata @2 :T.StringMap;
+}
+
+# A request that has not been decided yet.
+struct EnrollmentPending {
+    # When the request was submitted.
+    requestedAt @0 :T.Timestamp;
+    # The provider-issued handle for this request. It identifies the
+    # REQUEST for the approver's list; it grants nothing and names
+    # nobody.
+    requestId @1 :EnrollmentRequestId;
+    # Free-form metadata. Never authority.
+    metadata @2 :T.StringMap;
+}
+
+# A provider asking for more before it decides.
+struct EnrollmentChallenge {
+    # The opaque challenge bytes. The provider says WHAT it wants in
+    # `metadata`; the bytes carry the challenge. The protocol names no
+    # form: a nonce to sign, a question to answer, a second factor to
+    # present.
+    challenge @0 :T.DataHandle;
+    # What the provider wants, for the requester's UI.
+    metadata @1 :T.StringMap;
+}
+
+# What the provider decided.
+struct EnrollmentOutcome {
+    union {
+        # Approved: the scoped, expiring grant, and its receipt.
+        granted @0 :EnrollmentGrant;
+        # Refused: the reason, and its receipt.
+        denied @1 :EnrollmentDenial;
+        # Not decided yet.
+        pending @2 :EnrollmentPending;
+        # A decision kind this schema does not name.
+        unknown @3 :T.UnknownEvent;
+    }
+}
+
+# One event on the enrollment stream.
+struct EnrollmentEvent {
+    timestamp @0 :T.Timestamp;
+    union {
+        # The provider decided.
+        decided @1 :EnrollmentOutcome;
+        # The provider needs something more from the requester.
+        challenged @2 :EnrollmentChallenge;
+        # A kind this schema does not name.
+        unknown @3 :T.UnknownEvent;
+    }
+}
+
+# A request as the approver sees it.
+struct EnrollmentRecord {
+    # The provider-issued handle for the request.
+    requestId @0 :EnrollmentRequestId;
+    # The request as submitted.
+    request @1 :EnrollmentRequest;
+    # When it was submitted.
+    requestedAt @2 :T.Timestamp;
+    # Whether a decision has been made.
+    decided @3 :Bool;
+    # The grant, when it was approved.
+    grant @4 :EnrollmentGrant;
+    # Free-form metadata. Never authority.
+    metadata @5 :T.StringMap;
+}
+
+# The provider-issued handle for one enrollment request. Opaque: it
+# identifies a REQUEST for the approver's list, grants nothing, and
+# names nobody.
+struct EnrollmentRequestId {
+    id @0 :UInt64;
+}
+
+# The requester's handle on one enrollment request. Holding it IS the
+# authority to observe the outcome and to answer a challenge; no
+# method takes a token.
+interface Enrollment {
+    # Bounded pull: the caller states how many events it will take, so
+    # a burst of provider events cannot flood one message.
+    pull @0 (maxEvents :UInt32) -> (events :List(EnrollmentEvent));
+    # Answer a challenge the provider issued.
+    answer @1 (proof :T.DataHandle) -> T.VoidResult;
+    # Withdraw the request. A decision the provider has not yet made is
+    # void; a decision already made stands, and stays audited.
+    cancel @2 () -> T.VoidResult;
+}
+
+# The provider's approval surface. Holding the returned reference IS
+# the authority to decide enrollments: no method takes a token.
+interface EnrollmentAdmin {
+    # Approve a pending request: issue the scoped, expiring grant and
+    # return it with its canonical audit receipt.
+    approve @0 (requestId :EnrollmentRequestId, terms :EnrollmentGrantTerms)
+             -> (grant :EnrollmentGrant);
+    # Refuse a pending request. The reason is what the requester sees;
+    # the receipt is what the auditor reads.
+    deny @1 (requestId :EnrollmentRequestId, reason :Text) -> (receipt :AuditEntry);
+    # The requests waiting for a decision.
+    listPending @2 (pagination :T.Pagination)
+               -> (requests :List(EnrollmentRecord), total :UInt32);
 }

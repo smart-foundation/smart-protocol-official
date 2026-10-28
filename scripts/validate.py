@@ -26,6 +26,10 @@ Rules
   E12 No type name declared in two schemas (R6).
   E13 Interface method ordinals are sequential and declared in order.
   E14 Every interface is reachable; no declared type is unreferenced (R8).
+  E15 The promise surfaces carry no baked location: no path, socket
+      name, bus name or fixed transport scheme in any announce, observe
+      or enrollment position; promise interfaces are reachable through
+      a method; promise streams are bounded pulls with a cancel.
 
 Severity
   ERROR  — enforced for ai.capnp (the in-scope schema).
@@ -34,6 +38,14 @@ Severity
 E9–E14 are the tree-wide gate for the revamp wave. They are REPORT for the
 non-ai schemas so that the tree stays green while other waves land; the
 intent is that every schema reaches zero in each of them.
+
+E15 is the same discipline, scoped to the promise surfaces of the H0/H7
+wave (announce/observe in discovery.capnp, the first capability in
+capability.capnp, and the transport-agnostic address contract in
+endpoint.capnp). It is REPORT tree-wide: the rule runs over every schema
+in the tree and reports on the declarations the promise is made of. The
+general hardening of E15–E18 (every position in every schema) is a later
+wave and is deliberately NOT implemented here.
 
 Every count this script prints is computed from the tree it just parsed —
 there is no hardcoded schema total anywhere in it, so the numbers in the
@@ -145,6 +157,92 @@ R2_ESCAPE_HATCH = ("types.capnp", "UnknownEvent")
 # Exempting by SHAPE rather than by a hand-maintained name list is what keeps
 # the exemption honest: a result union that gains a third arm still reports.
 ERROR_ARM_TYPES = {"T.Error", "Error"}
+
+
+# ── E15: the promise surfaces carry no baked location ─────────────────
+#
+# H0 (announce/observe) and H7 (first capability) are the two places in
+# the tree where a client that knows ONLY the schema must find a
+# provider and obtain its first authority. If either surface ever names
+# a path, a socket, a bus name or a transport, the promise is broken:
+# the client would have to know something the contract promised it did
+# not have to know. That is the failure this rule exists to make
+# impossible to reintroduce.
+#
+# The scope is keyed by (file, type) — the same discipline as
+# R2_ESCAPE_HATCH — so a second schema cannot inherit the rule (or its
+# silence) by declaring a same-named type.
+
+# The files the promise is made of.
+PROMISE_SURFACE_FILES = ("discovery.capnp", "capability.capnp",
+                         "endpoint.capnp")
+
+# The declarations a client that knows only the schema must be able to
+# use: the announcement's parts, the observation's parts, the address
+# contract they carry, and the whole enrollment surface.
+PROMISE_SURFACE_TYPES = {
+    ("discovery.capnp", "ServiceDescriptor"),
+    ("discovery.capnp", "ServiceEndpoint"),
+    ("discovery.capnp", "ServiceAttestation"),
+    ("discovery.capnp", "ObserveRequest"),
+    ("discovery.capnp", "ProviderAnnouncement"),
+    ("discovery.capnp", "ProviderWithdrawal"),
+    ("discovery.capnp", "ProviderEvent"),
+    ("discovery.capnp", "ProviderSubscription"),
+    ("discovery.capnp", "ProviderAnnouncer"),
+    ("endpoint.capnp", "EndpointAddress"),
+    ("capability.capnp", "EnrollmentRequest"),
+    ("capability.capnp", "EnrollmentGrantTerms"),
+    ("capability.capnp", "EnrollmentGrant"),
+    ("capability.capnp", "EnrollmentDenial"),
+    ("capability.capnp", "EnrollmentPending"),
+    ("capability.capnp", "EnrollmentChallenge"),
+    ("capability.capnp", "EnrollmentOutcome"),
+    ("capability.capnp", "EnrollmentEvent"),
+    ("capability.capnp", "EnrollmentRecord"),
+    ("capability.capnp", "EnrollmentRequestId"),
+    ("capability.capnp", "Enrollment"),
+    ("capability.capnp", "EnrollmentAdmin"),
+}
+
+# The promise-surface interfaces that must be REACHABLE THROUGH A METHOD.
+# This is strictly stronger than E14, whose root heuristic would exempt
+# a file's first-declared interface: a promise surface is never
+# host-injected, it is always reached through the contract.
+PROMISE_SURFACE_INTERFACES = {
+    ("discovery.capnp", "ProviderSubscription"),
+    ("discovery.capnp", "ProviderAnnouncer"),
+    ("capability.capnp", "Enrollment"),
+    ("capability.capnp", "EnrollmentAdmin"),
+}
+
+# Field/parameter names that denote a BAKED location: a path, a socket
+# file, a runtime directory, a bus name, or a "default" that pretends
+# to be a location. Compared case-insensitively with separators removed.
+BAKED_LOCATION_NAMES = {
+    "socketpath", "socketname", "socketfile", "socketaddr",
+    "socketaddress", "sockpath", "socksocket",
+    "defaultpath", "defaultsocket", "defaultendpoint", "defaultaddress",
+    "defaultscheme", "defaulttransport",
+    "runtimepath", "runtimedir", "runtimesocket", "runtimefile",
+    "unixpath", "unixsocket", "dbusname", "dbusaddress", "busname",
+    "busaddress", "hostpath", "fixedpath", "fixedsocket", "fixedendpoint",
+    "fixedaddress", "bakedpath", "servicepath", "endpointpath",
+}
+
+# The literal values that would name a fixed transport scheme. A
+# protocol that names one transport names all of them eventually, and
+# then a 2046 transport has no spelling.
+FIXED_TRANSPORT_SCHEMES = {
+    "unix", "tcp", "udp", "ipc", "inproc", "mmap", "shm", "quic",
+    "ws", "wss", "grpc", "http", "https", "dbus", "vsock", "npipe",
+}
+
+# The parameter names that make a pull BOUNDED.
+BOUNDED_PULL_PARAMS = {
+    "maxevents", "maxcount", "maxitems", "max", "limit", "count",
+    "pagination", "bounds",
+}
 
 
 def strip_comments(src):
@@ -289,6 +387,32 @@ def params_of(signature):
         if m:
             parsed.append((m.group(1), m.group(2).strip()))
     return parsed
+
+
+def consts_of(src):
+    """`const NAME :Type = <value>;` declarations as (name, type, value)."""
+    out = []
+    for m in re.finditer(r"^\s*const\s+(\w+)\s*:\s*(\w+)\s*=\s*([^;]+);",
+                         src, re.M):
+        out.append((m.group(1), m.group(2), m.group(3).strip()))
+    return out
+
+
+def looks_like_baked_location(literal):
+    """True when a literal names a LOCATION: a path, a socket file, a
+    runtime directory. The protocol publishes today's spellings as
+    conformance constants; it never publishes a location."""
+    if not literal:
+        return False
+    if literal.startswith(("/", "~/", "./", "../")):
+        return True
+    if re.match(r"^[A-Za-z]:[\\/]", literal):
+        return True
+    if literal.endswith((".sock", ".socket")):
+        return True
+    if re.search(r"/(tmp|run|var/run)/", literal):
+        return True
+    return False
 
 
 def declared_interfaces(src):
@@ -717,6 +841,141 @@ def main():
                     f"E14 {fn}:{tline} {kind} {tname} is referenced by no "
                     f"field, parameter or result — unreachable")
 
+    # ---- E15: the promise surfaces carry no baked location -------------
+    # Five mechanical checks, all scoped to the promise surface of the
+    # H0/H7 wave. See the constants above for the scope and the reason.
+    #
+    #   1. no field or parameter may be NAMED like a baked location;
+    #   2. a transport/scheme position must be an OPEN token (`Text`),
+    #      never a closed enum and never a literal;
+    #   3. every promise-surface interface must be REACHABLE through a
+    #      method — never a host-injected root;
+    #   4. a promise-surface stream must be a BOUNDED pull with a
+    #      cancel;
+    #   5. no promise-surface file may declare a const whose value is a
+    #      path, a socket name or a fixed transport scheme.
+
+    # (0) the scope itself is policed: every promise-surface declaration
+    # must EXIST. Without this, renaming a promise-surface type would
+    # silence checks 1, 2 and 4 — the scope is a name list, and a name
+    # list that can go stale is a hole. A rename therefore has to be a
+    # conscious edit of this list too, which is the point.
+    for fn, tname in sorted(PROMISE_SURFACE_TYPES | PROMISE_SURFACE_INTERFACES):
+        src = schemas.get(fn)
+        if src is None:
+            continue
+        declared = {name for _, name, _ in top_level_types(src)}
+        if tname not in declared:
+            reports.append(
+                f"E15 {fn} declares no type {tname} — a promise-surface "
+                f"declaration is missing. Either the promise moved (and the "
+                f"scope in scripts/validate.py must be updated with it) or a "
+                f"hole was opened")
+
+    # (1) baked-location names.
+    def normalized(name):
+        return re.sub(r"[^a-z0-9]", "", name.lower())
+
+    for fn, src in schemas.items():
+        for sname, sbody, sline in find_blocks(src, "struct"):
+            if (fn, sname) not in PROMISE_SURFACE_TYPES:
+                continue
+            for fname, _, _ in fields_of(sbody):
+                if normalized(fname) in BAKED_LOCATION_NAMES:
+                    reports.append(
+                        f"E15 {fn}:{sline} struct {sname}.{fname} is named like "
+                        f"a baked location — the promise surfaces must carry "
+                        f"DISCOVERED data, never a path, socket or bus name")
+        for iname, ibody, iline in find_blocks(src, "interface"):
+            for mname, _, params, _ in methods_of(ibody):
+                for pname, _ in params_of(params):
+                    if normalized(pname) in BAKED_LOCATION_NAMES:
+                        reports.append(
+                            f"E15 {fn}:{iline} {iname}.{mname}({pname}) is named "
+                            f"like a baked location — the promise surfaces must "
+                            f"carry DISCOVERED data, never a path, socket or "
+                            f"bus name")
+
+    # (2) transport/scheme positions are open tokens.
+    for fn, src in schemas.items():
+        for sname, sbody, sline in find_blocks(src, "struct"):
+            if (fn, sname) not in PROMISE_SURFACE_TYPES:
+                continue
+            for fname, _, ftype in fields_of(sbody):
+                low = fname.lower()
+                if "transport" not in low and "scheme" not in low:
+                    continue
+                if ftype.strip() != "Text":
+                    reports.append(
+                        f"E15 {fn}:{sline} struct {sname}.{fname} :{ftype.strip()}"
+                        f" — a transport/scheme position must be an OPEN token "
+                        f"(`Text`), never a closed list of today's transports")
+
+    # (3) promise-surface interfaces are reachable through a method.
+    promise_returned = set()
+    for fn, src in schemas.items():
+        for iname, ibody, _ in find_blocks(src, "interface"):
+            for _, _, _, results in methods_of(ibody):
+                promise_returned.update(re.findall(r":\s*(\w+)", results))
+    for fn, iname in sorted(PROMISE_SURFACE_INTERFACES):
+        if iname in promise_returned:
+            continue
+        reports.append(
+            f"E15 {fn} interface {iname} is returned by no method — a promise "
+            f"surface must be reached THROUGH the contract, never injected "
+            f"as a root")
+
+    # (4) promise-surface streams are bounded pulls with a cancel.
+    for fn, iname in sorted(PROMISE_SURFACE_INTERFACES):
+        src = schemas.get(fn)
+        if src is None:
+            continue
+        body = None
+        for candidate, cbody, _ in find_blocks(src, "interface"):
+            if candidate == iname:
+                body = cbody
+                break
+        if body is None:
+            continue
+        ms = methods_of(body)
+        names = [m[0] for m in ms]
+        pulls = [m for m in ms if m[0] == "pull"]
+        if not pulls:
+            continue
+        if "cancel" not in names:
+            reports.append(
+                f"E15 {fn} interface {iname} has a pull but no cancel — the "
+                f"tree's subscription model is a reference, a bounded pull "
+                f"and a cancel")
+        for _, _, params, _ in pulls:
+            bounded = False
+            for pname, ptype in params_of(params):
+                if normalized(pname) in BOUNDED_PULL_PARAMS:
+                    bounded = True
+                if "Pagination" in ptype:
+                    bounded = True
+            if not bounded:
+                reports.append(
+                    f"E15 {fn} interface {iname}.pull is unbounded — a promise "
+                    f"stream must state how many events it will take")
+
+    # (5) no promise-surface file declares a baked location constant.
+    for fn in PROMISE_SURFACE_FILES:
+        src = schemas.get(fn)
+        if src is None:
+            continue
+        for cname, _, cvalue in consts_of(src):
+            literal = cvalue.strip().strip('"')
+            if looks_like_baked_location(literal):
+                reports.append(
+                    f"E15 {fn} const {cname} = \"{literal}\" names a location "
+                    f"— the contract publishes spellings, never paths, "
+                    f"socket names or bus names")
+            elif literal.lower() in FIXED_TRANSPORT_SCHEMES:
+                reports.append(
+                    f"E15 {fn} const {cname} = \"{literal}\" fixes a transport "
+                    f"scheme — the scheme is an open token, never a constant")
+
     # ---- report --------------------------------------------------------
     other_schemas = len(schemas) - 1  # every schema except ai.capnp
     print(f"Schemas parsed: {len(schemas)} ({other_schemas} besides ai.capnp)")
@@ -724,7 +983,8 @@ def main():
     print(f"E2 bulk lists in ai.capnp       : {len(bulk)}")
     print(f"E4 interfaces unreachable (all) : "
           f"{len([r for r in reports if r.startswith('E4')])} reported")
-    for tag in ("E6", "E7", "E8", "E9", "E10", "E11", "E12", "E13", "E14"):
+    for tag in ("E6", "E7", "E8", "E9", "E10", "E11", "E12", "E13", "E14",
+                "E15"):
         print(f"{tag} hits (all schemas)        : "
               f"{len([r for r in reports if r.startswith(tag)])}")
     print()

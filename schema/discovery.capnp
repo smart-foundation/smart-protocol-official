@@ -19,6 +19,59 @@
 # The pre-revamp file let any caller register any service name, which on
 # a single device is a hijack vector.
 #
+# The same rule governs the second gated surface, `Discovery.announcer`:
+# holding the returned `ProviderAnnouncer` reference IS the authority to
+# publish or withdraw a provider's announcement. Observation stays
+# ungated, because observation is learning, and learning must never
+# deadlock on authority.
+#
+# ── H0: THE PROMISE — ANNOUNCE / OBSERVE ──────────────────────────────
+#
+# THE PROMISE: *implement the schema, and the protocol makes sure anyone
+# who wants access can find and talk to you, without knowing you.*
+#
+# Until this wave the file could register a service and look one up, but
+# there was NO contract-defined way for a peer to LEARN OF a provider in
+# the first place — so implementations invented paths
+# (`/tmp/smart-service.sock`, `$XDG_RUNTIME_DIR/...`) and clients baked
+# them in. That is the assumption the founder identified, and it is the
+# one thing a discovery contract exists to remove.
+#
+# This section adds the two halves of the promise, and nothing else:
+#
+#   announce — the provider publishes itself. `announcer` is the gated
+#     accessor (holding the reference IS the authority; no method takes
+#     a token), and `announce` carries the provider's descriptor — and
+#     therefore its attestation — plus the resolved addresses at which
+#     it can be reached.
+#
+#   observe — the peer watches for providers. Ungated, like every other
+#     discovery read: a peer must be able to LEARN before it can act,
+#     because discovery that deadlocks on authority is discovery that
+#     never runs. It is a bounded pull subscription: a reference, a
+#     `pull` with a bound, and a `cancel` — the tree's one
+#     subscription model, stated once in types.capnp.
+#
+# THE MECHANISM IS THE IMPLEMENTATION'S CHOICE, AND THIS FILE NAMES NONE
+# OF THEM: a shared-memory pointer-ref with a doorbell, capnp over unix
+# or tcp, a platform bus where the platform forces integration, mDNS/LAN
+# for field devices, a runtime file for embedded targets. The contract
+# fixes the SHAPE of an announcement and the SHAPE of an observation.
+# It requires no transport, and cross-compatible peers lose speed, never
+# capability.
+#
+# WHAT IS NOT HERE, DELIBERATELY: no default path, no socket name, no
+# bus name, no host, no scheme list, no "the" transport. The scheme in
+# `EndpointAddress.scheme` is an OPEN token ("unix", "tcp", "quic",
+# "shm", "doorbell", or a 2046 one); an unrecognized token is ignored,
+# never rejected. The address is DISCOVERED DATA — a peer learns where a
+# provider is from the provider's own announcement, never from an
+# assumption baked into a client.
+#
+# THE PAIR WITH H7 (capability.capnp): the announcement carries the
+# attestation, and the FIRST grant flows from the provider's capability
+# service — reached through the announced address, never through a path.
+#
 # ── THE SERVICE-MESH HALF, DELETED ─────────────────────────────────────
 #
 # The pre-revamp body embedded an enterprise service mesh beside the
@@ -64,6 +117,7 @@
 
 using T = import "types.capnp";
 using Diag = import "diagnostics.capnp";
+using E = import "endpoint.capnp";
 using import "capability.capnp".Capability;
 
 # ── Descriptor ──────────────────────────────────────────────────────────
@@ -297,6 +351,19 @@ interface Discovery {
     # Registration, deregistration, update and deprecation. Holding the
     # returned reference IS the authority; no method takes a token.
     registry @12 (authority :Capability) -> (service :DiscoveryRegistry);
+
+    # ── The promise: observe and announce ─────────────────────
+    # Observe the providers that announce themselves. Ungated, like
+    # every other read on this root: a peer must be able to LEARN
+    # before it can act. `subscribe` watches THIS host's registry;
+    # `observe` watches the providers that published themselves — a
+    # different question, and therefore a different stream.
+    observe @13 (request :ObserveRequest) -> (subscription :ProviderSubscription);
+
+    # The gated announce surface: a provider publishes itself and
+    # holds the reference that says so. Gated once, at acquisition,
+    # exactly like `registry @12`.
+    announcer @14 (authority :Capability) -> (announcer :ProviderAnnouncer);
 }
 
 interface DiscoveryRegistry {
@@ -357,4 +424,99 @@ struct MetadataChange {
 struct EndpointsChange {
     serviceId @0 :T.ServiceId;
     endpoints @1 :List(ServiceEndpoint);
+}
+
+# ═══════════════════════════════════════════════════════════════════════
+# H0 — THE PROMISE: ANNOUNCE / OBSERVE
+#
+# The two halves of "anyone who wants access can find and talk to you,
+# without knowing you". The file's header states the doctrine; this
+# section is the shape.
+# ═══════════════════════════════════════════════════════════════════════
+
+# What an observer wants to see. Every field is optional or empty by
+# default: an empty filter observes everything the providers published.
+struct ObserveRequest {
+    # Open category token filter (empty = every category).
+    category @0 :Text;
+    # Free-text filter over the provider's name and metadata.
+    search @1 :Text;
+    # Only observe providers in these states.
+    states @2 :List(ServiceState);
+    # Only observe providers that published an attestation.
+    requireAttestation @3 :Bool;
+    # Only observe providers carrying these tags.
+    tags @4 :List(Text);
+    # Observer-side metadata. Never authority.
+    metadata @5 :T.StringMap;
+}
+
+# A provider's self-publication: the canonical descriptor — and
+# therefore the canonical `ServiceAttestation`, which lives in
+# `descriptor.attestation` and is NOT repeated here, because one
+# attestation has one home — plus the RESOLVED addresses at which this
+# provider can be reached right now.
+struct ProviderAnnouncement {
+    # The provider's canonical descriptor: identity, state, version,
+    # the capability ids a consumer needs before it may use the
+    # service, and the attestation.
+    descriptor @0 :ServiceDescriptor;
+    # The resolved addresses. `EndpointAddress.scheme` is an OPEN
+    # token and the address itself is a union of shapes this contract
+    # does not enumerate; the security, framing and lifecycle terms
+    # ride along. NOTHING here names a transport, a path or a socket:
+    # what an observer connects to is data the provider published, and
+    # an observer that cannot speak a scheme skips it.
+    addresses @1 :List(E.EndpointAddress);
+    # When the provider published this announcement.
+    publishedAt @2 :T.Timestamp;
+    # Free-form metadata. Never authority.
+    metadata @3 :T.StringMap;
+}
+
+# A provider taking its announcement back.
+struct ProviderWithdrawal {
+    # Which provider withdrew.
+    serviceId @0 :T.ServiceId;
+    # When it withdrew.
+    withdrawnAt @1 :T.Timestamp;
+    # Why, when the provider says. Empty is not "no reason" — it is
+    # "no reason given", and a consumer renders "unknown".
+    reason @2 :Text;
+    # Free-form metadata. Never authority.
+    metadata @3 :T.StringMap;
+}
+
+# One event on the observation stream.
+struct ProviderEvent {
+    timestamp @0 :T.Timestamp;
+    union {
+        # The provider published (or republished) itself.
+        announced @1 :ProviderAnnouncement;
+        # The provider withdrew.
+        withdrawn @2 :ProviderWithdrawal;
+        # A kind this schema does not name.
+        unknown @3 :T.UnknownEvent;
+    }
+}
+
+# The observation stream: a reference, a bounded pull, a cancel.
+# Holding the subscription IS the authority to pull.
+interface ProviderSubscription {
+    # Bounded pull: the caller states how many events it will take, so
+    # a provider burst cannot flood one message.
+    pull @0 (maxEvents :UInt32) -> (events :List(ProviderEvent));
+    # Release the subscription.
+    cancel @1 () -> T.VoidResult;
+}
+
+# The provider side of the promise. Gated once, at acquisition, like
+# `registry`: holding the returned reference IS the authority to
+# announce or withdraw; no method takes a token.
+interface ProviderAnnouncer {
+    # Publish this provider. The announcement carries the descriptor
+    # (hence the attestation) and the resolved addresses.
+    announce @0 (announcement :ProviderAnnouncement) -> T.VoidResult;
+    # Withdraw this provider's announcement.
+    withdraw @1 (serviceId :T.ServiceId) -> T.VoidResult;
 }
