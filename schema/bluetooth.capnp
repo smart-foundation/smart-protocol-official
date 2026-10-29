@@ -92,8 +92,10 @@ struct BluetoothDevice {
     txPower @9 :Int32;
     # Service UUIDs advertised by this device.
     uuids @10 :List(Text);
-    # Physical transport: classic, le, dual.
-    transport @11 :BleTransport;
+    # Physical transport, as an OPEN token: "classic", "le", "dual" and
+    # whatever else the controller reports. A token the contract has never
+    # seen is ignored, never rejected.
+    transport @11 :Text;
     # Connection parameters (valid when connected via LE).
     connectionParams @12 :BleConnectionParams;
     # Manufacturer name.
@@ -113,14 +115,6 @@ struct BluetoothDevice {
     # determine a printable form leaves it empty rather than inventing
     # one.
     addressText @19 :Text;
-}
-
-enum BleTransport {
-    auto @0;
-    le @1;
-    bredr @2;
-    dual @3;
-    custom @4;
 }
 
 struct BleConnectionParams {
@@ -628,8 +622,10 @@ struct ScanFilter {
     nameContains @1 :Text;
     # Filter by RSSI minimum.
     minRssi @2 :Int32;
-    # Filter by transport.
-    transport @3 :BleTransport;
+    # Filter by transport, as an OPEN token: "classic", "le", "dual".
+    # An empty token matches every transport; a token the contract has
+    # never seen matches nothing rather than failing the scan.
+    transport @3 :Text;
     # Filter by whether device is connectable.
     connectable @4 :T.BoolFilter;
     # Maximum age of scan results (staleness filter).

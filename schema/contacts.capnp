@@ -12,15 +12,32 @@
 # ── THE SHARE HOLE ────────────────────────────────────────────────────
 #
 # `shareContact` copied a person's data to an arbitrary user id with no
-# capability, no consent check and no authority — in a file that also
+# capability, no approval check and no authority — in a file that also
 # defines its own consent machinery. Any holder of the reference could
 # leak any contact to any user. The privacy-critical surface (share,
 # presence, history, relations, identity linking, bulk mutation and
-# consent) now sits behind one accessor that takes a Capability, and
-# `shareContact` additionally requires a consent record covering the
-# `sharing` scope for the target contact: a backend MUST refuse with
-# T.Error(permissionDenied) when no such record exists. The file's
-# privacy machinery is now binding instead of decorative.
+# approval) now sits behind one accessor that takes a Capability, and
+# `shareContact` additionally requires an approval whose grant covers
+# the `sharing` scope for the target contact: a backend MUST refuse with
+# T.Error(permissionDenied) when none exists. The file's privacy
+# machinery is now binding instead of decorative.
+#
+# ── H2: ONE APPROVAL PRIMITIVE ────────────────────────────────────────
+#
+# This file used to define its own consent machinery: `ContactConsent`,
+# a consent-scope enum, and three consent methods. That was a second
+# approval grammar beside capability.capnp's, and "the owner approved
+# sharing this contact" meant something different here than anywhere
+# else. The consent machinery is deleted; the canonical approval
+# primitive carries it:
+#
+#   requestApproval @7   (request :C.ApprovalRequest) -> (approval :C.Approval)
+#   revokeApproval @8    (grant :C.ApprovalGrant) -> T.VoidResult
+#   getApprovals @9      (contactId) -> (approvals :List(C.ApprovalRecord))
+#
+# The scope vocabulary moved with it, to capability.capnp
+# (`approvalScope*`), because the scope belongs to the approval grammar
+# and not to the domain that published it first.
 #
 # ── VOCABULARIES THAT GROW ARE OPEN ───────────────────────────────────
 #
@@ -30,7 +47,9 @@
 # permanent ordinal with nothing replacing it — and ConsentScope could
 # not express a 2046 jurisdiction's "profiling", "automated decision" or
 # "cross-border transfer", so `recordConsent` could not record a lawful
-# refusal. All eight are open tokens with published spellings.
+# refusal. All eight are open tokens with published spellings — and the
+# scope vocabulary now lives with the approval grammar it belongs to
+# (capability.capnp's `approvalScope*`).
 #
 # SearchMode also collided by NAME with content.capnp's SearchMode at
 # divergent values (prefix/fuzzy/exact/semantic vs
@@ -61,10 +80,12 @@
 #   - ContactFilter.groups enables multi-group filtering (OR semantics).
 #   - ContactFilter.starred uses T.BoolFilter.
 #   - Contact.birthday uses T.Date.
-#   - ContactConsent for GDPR/privacy compliance.
+#   - H2: the contact-shaped consent grammar is deleted; approvals are
+#     the tree's canonical ones (see capability.capnp).
 # ═══════════════════════════════════════════════════════════════════════
 
 using T = import "types.capnp";
+using C = import "capability.capnp";
 using import "capability.capnp".Capability;
 
 # ── Root: ungated address-book surface ────────────────────────────────
@@ -130,8 +151,8 @@ interface ContactPrivacy {
     getContactHistory @3 (contactId :T.ContactId, pagination :T.Pagination)
         -> (entries :List(ContactHistoryEntry));
 
-    # Share a contact with another user. Requires a ContactConsent
-    # record covering the `sharing` scope for this contact; the backend
+    # Share a contact with another user. Requires an approval whose
+    # grant covers the `sharing` scope for this contact; the backend
     # MUST refuse with T.Error(permissionDenied) when none exists.
     # Previously ungated and unconsented, so any holder of the
     # reference could leak any contact to any user id.
@@ -141,10 +162,34 @@ interface ContactPrivacy {
     batchUpdate @5 (updates :List(BatchContactUpdate)) -> T.VoidResult;
     batchDelete @6 (contactIds :List(T.ContactId)) -> T.VoidResult;
 
-    # Consent lifecycle.
-    recordConsent @7 (contactId :T.ContactId, consent :ContactConsent) -> T.VoidResult;
-    revokeConsent @8 (contactId :T.ContactId, consentScope :Text) -> T.VoidResult;
-    getConsentStatus @9 (contactId :T.ContactId) -> (consents :List(ContactConsent));
+    # ── Approval lifecycle (H2: the canonical approval primitive) ──
+    # There is NO contact-shaped consent grammar in this file any more.
+    # The request is the tree's canonical `ApprovalRequest`, the result
+    # is the canonical `Approval` reference, the decision is the
+    # canonical `ApprovalOutcome`, the grant is an ordinary
+    # `Capability`, and the receipt is the canonical `AuditEntry`.
+    #
+    # The contact-specific context travels in
+    # `ApprovalRequest.metadata`:
+    #   "contactId"  the contact the request is about
+    #   "scope"      the approval scope token (see capability.capnp's
+    #                approval-scope conformance tokens: "storage",
+    #                "sharing", "analytics", "marketing", "all")
+    # The request's `target` names what the grant covers (for example
+    # "contact/<id>").
+    requestApproval @7 (request :C.ApprovalRequest) -> (approval :C.Approval);
+
+    # Revoke a granted approval. The grant carries the canonical
+    # `Capability`; revoking it uses the canonical revocation algebra
+    # (`CapabilityService.revoke @4`) and the decision stays in the
+    # canonical audit trail. There is no consent-specific revocation
+    # path — and no consent-specific receipt.
+    revokeApproval @8 (grant :C.ApprovalGrant) -> T.VoidResult;
+
+    # The approvals recorded for one contact — the canonical approval
+    # records, selected by the contact's target. Behind the gated
+    # surface, because an approval record carries the grant.
+    getApprovals @9 (contactId :T.ContactId) -> (approvals :List(C.ApprovalRecord));
 
     # Cross-provider identity correlation.
     linkContacts @10 (primaryId :T.ContactId, linkedIds :List(T.ContactId)) -> T.VoidResult;
@@ -197,12 +242,23 @@ struct Contact {
     # IANA timezone name (e.g., "America/New_York").
     timezone @19 :Text;
     lifecycleStatus @20 :ContactLifecycleStatus;
-    consent @21 :List(ContactConsent);
+
+    # H2 REMOVED `consent @21 :List(ContactConsent)`. The consent
+    # records moved to the canonical approval grammar: the approvals
+    # for a contact are `List(C.ApprovalRecord)`, reachable through
+    # `getApprovals @9` on the GATED surface. Two reasons they left
+    # this struct: a `ContactConsent` was a second, contact-shaped
+    # approval record beside the tree's canonical `AuditEntry`, and
+    # this struct is returned by the UNGATED `listContacts`/`getContact`
+    # — a canonical approval record carries the grant, and a grant
+    # carries a capability, so an authority token must never travel on
+    # an unauthenticated read.
 
     # Optimistic-concurrency guard. Previously absent, so two writers
     # silently overwrote each other and last-write-wins versus merge was
-    # decided per backend.
-    version @22 :UInt64;
+    # decided per backend. (Ordinal @21 after the H2 removal of the
+    # consent field above; it was @22 before.)
+    version @21 :UInt64;
 }
 
 # Lifecycle is closed by the lifecycle itself, not by a technology
@@ -464,25 +520,25 @@ struct ContactIdentityLink {
     linkedAt @5 :T.Timestamp;
 }
 
-struct ContactConsent {
-    consentedAt @0 :T.Timestamp;
-    # What the consent covers, as an open token (see the consent-scope
-    # consts). Open because a 2046 jurisdiction needs "profiling",
-    # "automatedDecision" or "crossBorderTransfer" and a closed list
-    # cannot record a lawful refusal.
-    scope @1 :Text;
-    expiresAt @2 :T.Timestamp;
-    revokedAt @3 :T.Timestamp;
-    recordedBy @4 :T.UserId;
-}
+# H2 REMOVED `ContactConsent`. The consent record was a second,
+# contact-shaped approval record beside the tree's canonical
+# `ApprovalOutcome`/`ApprovalGrant`/`ApprovalDenial` and its canonical
+# `AuditEntry` receipt. The canonical approval grammar now carries the
+# whole lifecycle, and the scope vocabulary it uses is published in
+# capability.capnp.
 
 # ══════════════════════════════════════════════════════════════════════
 # CONFORMANCE TOKENS — conventions, NOT contract
 #
 # Today's spellings for the open tokens above. Nothing requires them; an
 # unrecognized token MUST be ignored rather than rejected, so a 2046
-# entity kind, relation, ranking basis or consent scope becomes nameable
+# entity kind, relation, ranking basis or approval scope becomes nameable
 # the day a backend ships it.
+#
+# The approval SCOPE tokens are not here: they belong to the approval
+# grammar, so they live in capability.capnp (`approvalScopeStorage`,
+# `approvalScopeSharing`, `approvalScopeAnalytics`,
+# `approvalScopeMarketing`, `approvalScopeAll`).
 # ══════════════════════════════════════════════════════════════════════
 
 const contactTypePerson       :Text = "person";
@@ -522,12 +578,6 @@ const rankingRecentlyContacted  :Text = "recently-contacted";
 const rankingVip                :Text = "vip";
 const rankingFrequent           :Text = "frequent";
 const rankingRecent             :Text = "recent";
-
-const consentStorage   :Text = "storage";
-const consentSharing   :Text = "sharing";
-const consentAnalytics :Text = "analytics";
-const consentMarketing :Text = "marketing";
-const consentAll       :Text = "all";
 
 const suggestionContextCompose :Text = "compose";
 const suggestionContextShare   :Text = "share";

@@ -1,6 +1,7 @@
 @0xa1b2c3d4e5f6002b;
 
 using T = import "types.capnp";
+using C = import "capability.capnp";
 using import "capability.capnp".Capability;
 
 # ══════════════════════════════════════════════════════════════════════
@@ -320,8 +321,17 @@ struct VoiceCloneRequest {
     name @0 :Text;
     sourceAudio @1 :T.DataHandle;
     language @2 :T.Language;
-    consentProof @3 :Data;
-    parameters @4 :T.StringMap;
+    # H2 REMOVED `consentProof @3 :Data`. The authority to clone is the
+    # `Capability` the caller holds — `cloneVoice` lives behind
+    # `studio @31`, which is gated exactly once at acquisition. A
+    # bearer "consent proof" carried IN the request was a second
+    # authority path (E18): two artefacts could say "you may clone this
+    # voice", and a backend that checked one and not the other would
+    # clone on the weaker of the two. The proof belongs where the
+    # authority is acquired — the canonical `ApprovalRequest.proof` —
+    # and nowhere else. (The following field renumbered from @4 to @3
+    # because Cap'n Proto does not allow ordinal holes.)
+    parameters @3 :T.StringMap;
 }
 
 struct VoiceCloneResult {
@@ -331,7 +341,12 @@ struct VoiceCloneResult {
 
 struct VoiceCloneProvenance {
     sourceSpeaker @0 :Text;
-    consentAttestation @1 :Data;
+    # H2: `consentAttestation @1 :Data` became the canonical receipt.
+    # The proof that the clone was authorised is not a bespoke blob —
+    # it is `AuditEntry`, the tree's ONE authority audit shape, and the
+    # entry records the approval decision (or the host's own issuance
+    # event) that authorised this clone.
+    receipt @1 :C.AuditEntry;
     clonedAt @2 :T.Timestamp;
     cloneModel @3 :Text;
     fidelity @4 :Float32;
