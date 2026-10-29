@@ -27,7 +27,9 @@ using T = import "types.capnp";
 #   - ScanCapability for MFP scanner discovery.
 #   - PrintColorProfile / PrintColorSpace / PrintRenderingIntent for color management.
 #   - PrintCostEstimate for pre-print cost estimation.
-#   - PrintTransport for cloud/AirPrint/Mopria/Wi-Fi Direct discovery.
+#   - The printer transport is an OPEN token, for cloud/AirPrint/Mopria/
+#     Wi-Fi Direct discovery and for every transport invented after this
+#     schema was written.
 # ═══════════════════════════════════════════════════════════════════════
 
 # ── Media Type ──────────────────────────────────────────────────────────
@@ -90,8 +92,12 @@ interface Print {
     # Print cost estimation.
     estimateCost @19 (printerId :T.PrinterId, request :PrintRequest) -> (cost :PrintCostEstimate);
 
-    # Printer transport discovery.
-    getTransport @20 (printerId :T.PrinterId) -> (transport :PrintTransport);
+    # Printer transport discovery. The transport is an OPEN token
+    # ("ipp", "ipps", "airprint", "mopria", "wifidirect", "usb",
+    # "bluetooth", "cloud", ...), never a closed enumeration: a printer
+    # reached over a transport the contract has never heard of is still
+    # a printer.
+    getTransport @20 (printerId :T.PrinterId) -> (transport :Text);
 
     # ── ICC profile lifecycle (audit-9 What's Still Missing) ──
     uploadIccProfile @21 (printerId :T.PrinterId, profile :IccProfile) -> (profileId :Text);
@@ -332,19 +338,13 @@ struct PrintCostEstimate {
 }
 
 # ── Print Transport ──
-enum PrintTransport {
-    local @0;
-    ipp @1;
-    ipps @2;
-    airprint @3;
-    mopria @4;
-    wifidirect @5;
-    usb @6;
-    bluetooth @7;
-    cloud @8;
-    other @9;
-    custom @10;
-}
+# The transport is an OPEN token, not an enumeration. A closed list would
+# freeze 2026's printers into the contract: a printer that appears in
+# 2031 over a transport nobody had heard of would have no spelling at
+# all, and the only honest answer to a closed vocabulary is to lie about
+# the list's completeness. The documented spellings are "ipp", "ipps",
+# "airprint", "mopria", "wifidirect", "usb", "bluetooth", "cloud" — a
+# reader may recognise them, a writer is never bound by them.
 
 # ── ICC Profile Lifecycle (audit-8 What's Still Missing) ──
 struct IccProfile {

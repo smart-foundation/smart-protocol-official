@@ -45,6 +45,9 @@
 # ═══════════════════════════════════════════════════════════════════════
 
 using T = import "types.capnp";
+using D = import "discovery.capnp";
+using A = import "abi.capnp";
+using C = import "capability.capnp";
 
 interface System {
     # Declare who is calling and what it can speak. The response reports
@@ -73,6 +76,25 @@ interface System {
 
     # Begin a clean shutdown.
     shutdown @7 (clean :Bool) -> T.VoidResult;
+
+    # ── THE PROMISE SURFACES, REACHED THROUGH THE CONTRACT ─────────────
+    #
+    # A client that holds ONE reference must be able to find everything
+    # else without knowing a service name, a socket path or an address.
+    # These three accessors are how the contract keeps that promise:
+    # discovery says what exists, abi says what both sides speak, and
+    # capability is where authority is asked for.
+    #
+    # They are UNGATED. A peer that holds no authority at all can still
+    # ask where discovery lives and what it can speak — that is the
+    # point: a client with nothing must be able to start. The
+    # precondition that `issue` carries (a peer proves what it can
+    # prove) is a conformance obligation of the capability surface, not
+    # an access check on this accessor; gating the accessor would
+    # restore exactly the prior knowledge the promise exists to remove.
+    discovery @8 () -> (service :D.Discovery);
+    abi @9 () -> (service :A.AbiService);
+    capability @10 () -> (service :C.CapabilityService);
 }
 
 interface CapabilitiesSubscription {

@@ -141,7 +141,11 @@ enum DenialReason {
     notSupported      @0;
     notAuthorized     @1;
     resourceExhausted @2;
-    requiresConsent   @3;
+    # H2: `requiresConsent @3` was renamed. The compositor refuses
+    # because the request needs the tree's canonical approval first —
+    # capability.capnp's `ApprovalRequest`/`Approval`, not a
+    # compositor-shaped consent flow. The ORDINAL did not move.
+    requiresApproval  @3;
     servicePolicy     @4;
     other             @5;
     custom            @6;

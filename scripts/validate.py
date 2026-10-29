@@ -28,8 +28,17 @@ Rules
   E14 Every interface is reachable; no declared type is unreferenced (R8).
   E15 The promise surfaces carry no baked location: no path, socket
       name, bus name or fixed transport scheme in any announce, observe
-      or enrollment position; promise interfaces are reachable through
+      or approval position; promise interfaces are reachable through
       a method; promise streams are bounded pulls with a cancel.
+  E16 No required transport: a transport/scheme position is an OPEN
+      token, never a closed enumeration of today's transports.
+  E17 The promise surfaces are complete: discovery, bootstrap/announce,
+      ABI negotiation and capability issuance are reachable THROUGH the
+      contract, and no promise surface requires prior knowledge of an
+      address.
+  E18 No second authority path (contract side): no peer classification
+      (uid/gid/CAP_*), no compound role strings, no path-derived trust
+      in any authority input.
 
 Severity
   ERROR  — enforced for ai.capnp (the in-scope schema).
@@ -44,12 +53,32 @@ wave (announce/observe in discovery.capnp, the first capability in
 capability.capnp, and the transport-agnostic address contract in
 endpoint.capnp). It is REPORT tree-wide: the rule runs over every schema
 in the tree and reports on the declarations the promise is made of. The
-general hardening of E15–E18 (every position in every schema) is a later
+general hardening of E15 (every position in every schema) is a later
 wave and is deliberately NOT implemented here.
+
+E16–E18 are the H2 hardening wave. E16 is tree-wide over every
+transport/scheme position in the tree. E17 is scoped to the promise
+surfaces — the four a client needs before it can act (discovery,
+bootstrap/announce, ABI negotiation, capability issuance) — and checks
+that each is reachable through a method and that none of them demands an
+address the client would have to know in advance. E18 is the contract
+half of the anti-second-authority-path rule: the implementation half
+(the hand-rolled `uid == 0 || CAP_NET_ADMIN` check in
+smart-lib-ng/src/serve/mod.rs) lives in another repository and is
+named in the receipt, not measured here.
 
 Every count this script prints is computed from the tree it just parsed —
 there is no hardcoded schema total anywhere in it, so the numbers in the
 report and in the docs cannot drift from `ls schema/`.
+
+One refinement to an earlier rule belongs to this wave: E11's accessor
+exemption now uses the GLOBAL set of interface names, where it used the
+same file's interfaces. The reason is mechanical — the promise-surface
+accessors added to system.capnp return interfaces declared in
+discovery.capnp, abi.capnp and capability.capnp, and the old test could
+not see them. The rule's MEANING is unchanged (an accessor that returns
+a service is the ai.capnp precedent, and the reference is the
+authority), and the tree-wide count is unchanged at six.
 """
 
 import os
@@ -191,18 +220,18 @@ PROMISE_SURFACE_TYPES = {
     ("discovery.capnp", "ProviderSubscription"),
     ("discovery.capnp", "ProviderAnnouncer"),
     ("endpoint.capnp", "EndpointAddress"),
-    ("capability.capnp", "EnrollmentRequest"),
-    ("capability.capnp", "EnrollmentGrantTerms"),
-    ("capability.capnp", "EnrollmentGrant"),
-    ("capability.capnp", "EnrollmentDenial"),
-    ("capability.capnp", "EnrollmentPending"),
-    ("capability.capnp", "EnrollmentChallenge"),
-    ("capability.capnp", "EnrollmentOutcome"),
-    ("capability.capnp", "EnrollmentEvent"),
-    ("capability.capnp", "EnrollmentRecord"),
-    ("capability.capnp", "EnrollmentRequestId"),
-    ("capability.capnp", "Enrollment"),
-    ("capability.capnp", "EnrollmentAdmin"),
+    ("capability.capnp", "ApprovalRequest"),
+    ("capability.capnp", "ApprovalTerms"),
+    ("capability.capnp", "ApprovalGrant"),
+    ("capability.capnp", "ApprovalDenial"),
+    ("capability.capnp", "ApprovalPending"),
+    ("capability.capnp", "ApprovalChallenge"),
+    ("capability.capnp", "ApprovalOutcome"),
+    ("capability.capnp", "ApprovalEvent"),
+    ("capability.capnp", "ApprovalRecord"),
+    ("capability.capnp", "ApprovalRequestId"),
+    ("capability.capnp", "Approval"),
+    ("capability.capnp", "ApprovalAdmin"),
 }
 
 # The promise-surface interfaces that must be REACHABLE THROUGH A METHOD.
@@ -212,8 +241,8 @@ PROMISE_SURFACE_TYPES = {
 PROMISE_SURFACE_INTERFACES = {
     ("discovery.capnp", "ProviderSubscription"),
     ("discovery.capnp", "ProviderAnnouncer"),
-    ("capability.capnp", "Enrollment"),
-    ("capability.capnp", "EnrollmentAdmin"),
+    ("capability.capnp", "Approval"),
+    ("capability.capnp", "ApprovalAdmin"),
 }
 
 # Field/parameter names that denote a BAKED location: a path, a socket
@@ -243,6 +272,164 @@ BOUNDED_PULL_PARAMS = {
     "maxevents", "maxcount", "maxitems", "max", "limit", "count",
     "pagination", "bounds",
 }
+
+
+# ── E16: no required transport ────────────────────────────────────────
+#
+# "transport/scheme appears only as an open token; no schema may require
+# a specific one." A closed enumeration of today's transports is the R1
+# mistake in its purest form: the contract freezes 2026's list into an
+# eternal schema, and a 2046 transport is then reportable only as a bare
+# ordinal carrying no semantics — the exact failure the tree's own
+# codec/transport notes describe.
+#
+# The position is found by NAME — the normalized name ends with
+# "transport"/"transports" or "scheme"/"schemes" — so the rule reads the
+# contract the way a consumer does: a field called `transport` is a
+# transport position wherever it lives.
+#
+# The failing type is a CLOSED ENUM. An open token (`Text`), a list of
+# open tokens and a struct whose own transport field is an open token
+# all pass: the vocabulary stays open, so a 2046 transport is nameable
+# and an unrecognised one is ignored rather than rejected.
+#
+# `colorScheme` is a COLOUR scheme, not a transport or a URI scheme; it
+# is exempt by name (E16_FALSE_POSITIVES), the same discipline as
+# E11's `AUTHORITY_FALSE_POSITIVES`.
+
+E16_FALSE_POSITIVES = {"colorscheme"}
+
+# A transport-named constant whose value is one of these is a SENTINEL
+# ("no transport", "any transport"), not a fixed spelling of one.
+E16_SENTINEL_TRANSPORTS = {"none", "any", "default", "unspecified", "auto"}
+
+
+# ── E17: the promise surfaces are complete ────────────────────────────
+#
+# The four surfaces a client needs BEFORE it can act:
+#
+#   discovery             learn what exists          (discovery.capnp)
+#   bootstrap / announce  find a provider, publish one  (H0)
+#   ABI negotiation       agree on what both sides speak (abi.capnp)
+#   capability issuance   ask for authority, get a grant (H7/H2)
+#
+# "Reachable" means reachable THROUGH THE CONTRACT: each of them is
+# returned by a method, so a client that holds ONE reference finds the
+# rest without knowing a service name, a socket path or an address.
+#
+# "None assumes a prior knowledge of an address" is the second half: no
+# promise-surface REQUEST may carry an address, and no promise-surface
+# METHOD may take one. The address is DISCOVERED DATA — it arrives in an
+# announcement, never as something the client had to know in order to
+# ask.
+
+PROMISE_INTERFACES = {
+    ("discovery.capnp", "Discovery"),
+    ("discovery.capnp", "ProviderSubscription"),
+    ("discovery.capnp", "ProviderAnnouncer"),
+    ("abi.capnp", "AbiService"),
+    ("capability.capnp", "CapabilityService"),
+    ("capability.capnp", "Approval"),
+    ("capability.capnp", "ApprovalAdmin"),
+}
+
+PROMISE_REQUESTS = {
+    ("discovery.capnp", "ObserveRequest"),
+    ("abi.capnp", "AbiHandshakeRequest"),
+    ("capability.capnp", "ApprovalRequest"),
+}
+
+# Types that CARRY an address. A promise surface that takes one of
+# these demands that the client already knows where the provider is —
+# which is the assumption the promise exists to remove.
+ADDRESS_TYPES = {
+    "EndpointAddress", "ServiceEndpoint", "Uri", "IpAddress",
+    "SocketAddress", "FilePath", "MacAddress",
+}
+
+# Names that DENOTE an address, matched on the normalized name.
+ADDRESS_NAMES = {
+    "address", "addresses", "uri", "url", "urls", "endpoint", "endpoints",
+    "host", "hostname", "socket", "socketpath", "socketname", "path",
+    "filepath", "ipaddress", "port", "ports",
+}
+
+
+# ── E18: no second authority path (contract side) ─────────────────────
+#
+# E11 measures authority INSIDE the contract: no per-method token, no
+# authority-by-string. E18 measures the other half — the vocabulary
+# that would let an implementation decide authority by WHO the caller
+# is instead of by WHAT the caller holds:
+#
+#   1. POSIX-style peer classification (uid/gid/euid/...);
+#   2. privilege flags spelled `CAP_*` or `capNetAdmin`-shaped;
+#   3. role strings in the compound spellings E11's exact-name match
+#      misses (`peerRole`, `roleName`, ...);
+#   4. path-derived trust (`trustPath`, `pathDerived`, ...).
+#
+# The implementation half — the hand-rolled `uid == 0 || CAP_NET_ADMIN`
+# check in smart-lib-ng/src/serve/mod.rs — is NOT measurable here: the
+# contract cannot see another repository's source. It is named in the
+# E16-E18 receipt as the host wave's work.
+#
+# The exemption below is the tree's own `AUTHORITY_FALSE_POSITIVES`
+# discipline: vCard's `uid` is the vCard UID property (a contact
+# identifier from the vCard specification), not a POSIX uid, and it is
+# not in an authority position.
+
+E18_FALSE_POSITIVES = {("vcard.capnp", "uid")}
+
+# Raw peer classification. A typed id wrapper (T.UserId) is the tree's
+# typed vocabulary and is not raw classification; a bare Text/Int
+# carrying a uid IS.
+PEER_CLASSIFICATION_NAMES = {
+    "uid", "gid", "euid", "egid", "suid", "sgid", "fsuid", "fsgid",
+    "peeruid", "peergid", "calleruid", "callergid", "owneruid",
+    "ownergid", "processuid", "processgid", "posixuid", "posixgid",
+    "peercredentials", "peercredential", "posixcredentials",
+}
+
+# The compound role spellings E11's exact-name set does not match. The
+# bare `role`/`roles` are E11's business (and are reported there).
+COMPOUND_ROLE_NAMES = {
+    "rolename", "peerrole", "userrole", "approle", "accessrole",
+    "principalrole", "requiredrole", "allowedrole", "callerrole",
+    "clientrole", "assignedrole", "grouprole", "securityrole",
+    "operatorrole", "admintrole",
+}
+
+# Path-derived trust: the shape that says "I trust you because of where
+# you are on the filesystem".
+PATH_TRUST_NAMES = {
+    "trustpath", "trustedpath", "pathtrust", "allowpath", "allowedpath",
+    "pathderived", "derivedfrompath", "basedonpath", "pathbasedtrust",
+    "trustbasedonpath", "trustsocket", "trustedsocket", "sockettrust",
+    "trustfile", "trustedfile", "filetrust",
+}
+
+# The privilege stems a `CAP_*`-shaped name carries. Today's Linux
+# capability vocabulary is a denylist in the VALIDATOR, never in the
+# contract — the validator may know today's bad names; the contract may
+# not carry them.
+PRIVILEGE_STEMS = {
+    "netadmin", "sysadmin", "netraw", "netbind", "netbroadcast",
+    "dacoverride", "dacread", "fowner", "fsetid", "setuid", "setgid",
+    "setpcap", "setfcap", "mknod", "macadmin", "macoverride",
+    "sysmodule", "sysrawio", "syschroot", "sysptrace", "sysboot",
+    "sysnice", "sysresource", "systty", "syslog", "auditwrite",
+    "auditcontrol", "auditread", "blocksuspend", "wakealarm",
+    "perfmon", "checkpointrestore", "ipclock", "ipcowner",
+    "linuximmutable",
+}
+
+# The `CAP_*` spelling, in any position.
+CAP_FLAG_RE = re.compile(r"CAP_")
+
+# Scalar types: the shapes a raw classification would take.
+E18_SCALAR_TYPES = {"Text", "Bool", "UInt8", "UInt16", "UInt32", "UInt64",
+                    "Int8", "Int16", "Int32", "Int64", "Float32", "Float64"}
+
 
 
 def strip_comments(src):
@@ -352,9 +539,41 @@ def result_names(results):
     return re.findall(r"(\w+)\s*:\s*[\w\.]+", results)
 
 
+def result_pairs(results):
+    """Result name/type pairs: `name :Type` (the type may be `List(X)`).
+
+    The type stops at the closing parenthesis of the result clause, so
+    `-> (approval :Approval)` yields `Approval`, not `Approval)`.
+    """
+    return re.findall(r"(\w+)\s*:\s*([\w\.]+(?:\([\w\.]+\))?)", results)
+
+
+def normalized(name):
+    """Lower-case, separators removed: `defaultEndpoint` -> `defaultendpoint`."""
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
 def interface_types_of(results):
-    """Interface-typed results (an accessor returning a service)."""
-    return set(re.findall(r":\s*([A-Z]\w*)", results))
+    """Interface-typed results (an accessor returning a service).
+
+    The type may be namespaced (`D.Discovery`), so the LAST dotted
+    segment is the declaration name — otherwise a cross-file accessor
+    looks like it returns the namespace, not the interface.
+    """
+    return {t.split(".")[-1]
+            for t in re.findall(r":\s*([A-Z][\w\.]*)", results)}
+
+
+def result_type_names(results):
+    """Every type named in a result clause, namespaces stripped."""
+    out = set()
+    for _, rtype in result_pairs(results):
+        t = rtype.strip()
+        m = re.fullmatch(r"List\((.+)\)", t)
+        if m:
+            t = m.group(1).strip()
+        out.add(t.split(".")[-1])
+    return out
 
 
 def is_platform_noun(name):
@@ -719,6 +938,21 @@ def main():
                             f"a payload parameter must be T.DataHandle")
 
     # ---- E11: authority is the reference -------------------------------
+    # The ACCESSOR test is global: a method may take a `Capability` when
+    # it returns an INTERFACE — the ai.capnp precedent — and that
+    # interface may live in another file (system.capnp's promise-surface
+    # accessors return discovery.capnp's `Discovery`, abi.capnp's
+    # `AbiService` and capability.capnp's `CapabilityService`). The
+    # earlier same-file test was an implementation artefact that made a
+    # cross-file accessor look like a per-method token; the rule's
+    # MEANING is unchanged, and it is now sharper: the result must be
+    # an interface declared somewhere in the tree, not merely a
+    # capitalised word.
+    global_ifaces = set()
+    for _fn, _src in schemas.items():
+        for _n, _, _ in find_blocks(_src, "interface"):
+            global_ifaces.add(_n)
+
     for fn, src in schemas.items():
         for sname, sbody, sline in find_blocks(src, "struct"):
             for fname, _, ftype in fields_of(sbody):
@@ -731,7 +965,6 @@ def main():
                         f"{ftype.strip()} — an authority declaration as free "
                         f"text/flag; use a Capability reference")
         for iname, ibody, iline in find_blocks(src, "interface"):
-            ifaces = {n for n, _, _ in find_blocks(src, "interface")}
             for mname, _, params, results in methods_of(ibody):
                 for pname, ptype in params_of(params):
                     if "Capability" not in ptype:
@@ -740,7 +973,7 @@ def main():
                         continue
                     # An accessor that returns a service is the ai.capnp
                     # precedent: the reference is the authority.
-                    if interface_types_of(results) & ifaces:
+                    if interface_types_of(results) & global_ifaces:
                         continue
                     reports.append(
                         f"E11 {fn}:{iline} {iname}.{mname}({pname} :{ptype}) — "
@@ -873,8 +1106,6 @@ def main():
                 f"hole was opened")
 
     # (1) baked-location names.
-    def normalized(name):
-        return re.sub(r"[^a-z0-9]", "", name.lower())
 
     for fn, src in schemas.items():
         for sname, sbody, sline in find_blocks(src, "struct"):
@@ -976,6 +1207,223 @@ def main():
                     f"E15 {fn} const {cname} = \"{literal}\" fixes a transport "
                     f"scheme — the scheme is an open token, never a constant")
 
+    # ---- E16: no required transport -----------------------------------
+    # A transport/scheme position may not be typed with a CLOSED
+    # enumeration: the enumeration freezes today's transports into an
+    # eternal contract, and a transport the contract has never heard of
+    # is then expressible only as a bare ordinal with no semantics.
+    enum_homes = {}
+    for _fn, _src in schemas.items():
+        for _ename, _, _ in top_level_enums(_src):
+            enum_homes.setdefault(_ename, _fn)
+
+    def is_transport_position(name):
+        n = normalized(name)
+        if n in E16_FALSE_POSITIVES:
+            return False
+        return (n.endswith("transport") or n.endswith("transports")
+                or n.endswith("scheme") or n.endswith("schemes"))
+
+    def closed_enum_of(ftype):
+        """The closed enumeration a position is typed with, if any."""
+        t = ftype.strip()
+        m = re.fullmatch(r"List\((.+)\)", t)
+        if m:
+            t = m.group(1).strip()
+        base = t.split(".")[-1]
+        return base if base in enum_homes else None
+
+    for fn, src in schemas.items():
+        for sname, sbody, sline in find_blocks(src, "struct"):
+            for fname, _, ftype in fields_of(sbody):
+                if not is_transport_position(fname):
+                    continue
+                enum = closed_enum_of(ftype)
+                if enum is None:
+                    continue
+                reports.append(
+                    f"E16 {fn}:{sline} struct {sname}.{fname} :{ftype.strip()} — "
+                    f"a transport/scheme position may not be typed with the "
+                    f"closed enumeration `{enum}`; use an open token (`Text`) so "
+                    f"a transport the contract has never heard of stays "
+                    f"expressible")
+        for iname, ibody, iline in find_blocks(src, "interface"):
+            for mname, _, params, results in methods_of(ibody):
+                for pname, ptype in params_of(params):
+                    if not is_transport_position(pname):
+                        continue
+                    enum = closed_enum_of(ptype)
+                    if enum is None:
+                        continue
+                    reports.append(
+                        f"E16 {fn}:{iline} {iname}.{mname}({pname} :"
+                        f"{ptype.strip()}) — a transport/scheme position may "
+                        f"not be typed with the closed enumeration `{enum}`; "
+                        f"use an open token (`Text`)")
+                for rname, rtype in result_pairs(results):
+                    if not is_transport_position(rname):
+                        continue
+                    enum = closed_enum_of(rtype)
+                    if enum is None:
+                        continue
+                    reports.append(
+                        f"E16 {fn}:{iline} {iname}.{mname} -> {rname} :"
+                        f"{rtype.strip()} — a transport/scheme position may not "
+                        f"be typed with the closed enumeration `{enum}`; use an "
+                        f"open token (`Text`)")
+        for cname, _, cvalue in consts_of(src):
+            if not is_transport_position(cname):
+                continue
+            literal = cvalue.strip().strip('"').lower()
+            if literal in E16_SENTINEL_TRANSPORTS:
+                continue
+            reports.append(
+                f"E16 {fn} const {cname} = \"{literal}\" fixes a transport "
+                f"spelling — the transport is an open token, never a constant")
+
+    # ---- E17: the promise surfaces are complete ------------------------
+    # (0) the scope is policed by the validator: a promise-surface
+    # declaration that disappears must be noticed, otherwise the scope
+    # would go stale and the rule would pass by silence.
+    for fn, tname in sorted(PROMISE_INTERFACES | PROMISE_REQUESTS):
+        src = schemas.get(fn)
+        if src is None:
+            continue
+        declared = {name for _, name, _ in top_level_types(src)}
+        if tname not in declared:
+            reports.append(
+                f"E17 {fn} declares no type {tname} — a promise-surface "
+                f"declaration is missing. Either the promise moved (and the "
+                f"scope in scripts/validate.py must be updated with it) or a "
+                f"hole was opened")
+
+    # (1) every promise surface is reachable THROUGH the contract.
+    returned_types = set()
+    for _fn, _src in schemas.items():
+        for _iname, _ibody, _ in find_blocks(_src, "interface"):
+            for _, _, _, _results in methods_of(_ibody):
+                returned_types.update(result_type_names(_results))
+    for fn, iname in sorted(PROMISE_INTERFACES):
+        if iname in returned_types:
+            continue
+        reports.append(
+            f"E17 {fn} interface {iname} is returned by no method — a promise "
+            f"surface must be reached THROUGH the contract, never injected as "
+            f"a root")
+
+    # (2) no promise-surface REQUEST may carry an address.
+    def is_address_position(name, ftype):
+        t = ftype.strip()
+        m = re.fullmatch(r"List\((.+)\)", t)
+        if m:
+            t = m.group(1).strip()
+        if t.split(".")[-1] in ADDRESS_TYPES:
+            return True
+        return normalized(name) in ADDRESS_NAMES
+
+    for fn, rname in sorted(PROMISE_REQUESTS):
+        src = schemas.get(fn)
+        if src is None:
+            continue
+        body = None
+        for candidate, cbody, _ in find_blocks(src, "struct"):
+            if candidate == rname:
+                body = cbody
+                break
+        if body is None:
+            continue
+        for fname, _, ftype in fields_of(body):
+            if not is_address_position(fname, ftype):
+                continue
+            reports.append(
+                f"E17 {fn} struct {rname}.{fname} :{ftype.strip()} — a promise "
+                f"surface may not require prior knowledge of an address; the "
+                f"address is DISCOVERED data")
+
+    # (3) no promise-surface METHOD may take an address.
+    for fn, iname in sorted(PROMISE_INTERFACES):
+        src = schemas.get(fn)
+        if src is None:
+            continue
+        body = None
+        for candidate, cbody, _ in find_blocks(src, "interface"):
+            if candidate == iname:
+                body = cbody
+                break
+        if body is None:
+            continue
+        for mname, _, params, _ in methods_of(body):
+            for pname, ptype in params_of(params):
+                if not is_address_position(pname, ptype):
+                    continue
+                reports.append(
+                    f"E17 {fn} {iname}.{mname}({pname} :{ptype.strip()}) — a "
+                    f"promise-surface method may not take an address; the "
+                    f"address is DISCOVERED data")
+
+    # ---- E18: no second authority path (contract side) ----------------
+    def e18_violation(fn, name, ftype):
+        """The reason one position is a second authority path, or None."""
+        n = normalized(name)
+        if (fn, n) in E18_FALSE_POSITIVES:
+            return None
+        t = ftype.strip()
+        scalar = t in E18_SCALAR_TYPES
+        if n in PEER_CLASSIFICATION_NAMES and scalar:
+            return ("a POSIX-style peer classification — authority is decided by "
+                    "what the caller HOLDS, never by who the caller IS")
+        if n in COMPOUND_ROLE_NAMES and t in ("Text", "List(Text)"):
+            return ("a role string — a role is a permission model in disguise; "
+                    "authority is a Capability reference")
+        if n in PATH_TRUST_NAMES and scalar:
+            return ("path-derived trust — a path is a place, not a grant")
+        if CAP_FLAG_RE.search(name):
+            return ("a privilege flag — POSIX capability flags are not the "
+                    "protocol's authority vocabulary")
+        if any(stem in n for stem in PRIVILEGE_STEMS):
+            return ("a privilege flag — POSIX capability flags are not the "
+                    "protocol's authority vocabulary")
+        return None
+
+    for fn, src in schemas.items():
+        for sname, sbody, sline in find_blocks(src, "struct"):
+            for fname, _, ftype in fields_of(sbody):
+                reason = e18_violation(fn, fname, ftype)
+                if reason is None:
+                    continue
+                reports.append(
+                    f"E18 {fn}:{sline} struct {sname}.{fname} :{ftype.strip()} — "
+                    f"{reason}")
+        for iname, ibody, iline in find_blocks(src, "interface"):
+            for mname, _, params, results in methods_of(ibody):
+                for pname, ptype in params_of(params):
+                    reason = e18_violation(fn, pname, ptype)
+                    if reason is None:
+                        continue
+                    reports.append(
+                        f"E18 {fn}:{iline} {iname}.{mname}({pname} :"
+                        f"{ptype.strip()}) — {reason}")
+                for rname, rtype in result_pairs(results):
+                    reason = e18_violation(fn, rname, rtype)
+                    if reason is None:
+                        continue
+                    reports.append(
+                        f"E18 {fn}:{iline} {iname}.{mname} -> {rname} :"
+                        f"{rtype.strip()} — {reason}")
+        for ename, ebody, eline in top_level_enums(src):
+            for variant in variants(ebody):
+                reason = e18_violation(fn, variant, "Text")
+                if reason is None:
+                    continue
+                reports.append(
+                    f"E18 {fn}:{eline} enum {ename}.{variant} — {reason}")
+        for cname, ctype, _ in consts_of(src):
+            reason = e18_violation(fn, cname, ctype)
+            if reason is None:
+                continue
+            reports.append(
+                f"E18 {fn} const {cname} — {reason}")
+
     # ---- report --------------------------------------------------------
     other_schemas = len(schemas) - 1  # every schema except ai.capnp
     print(f"Schemas parsed: {len(schemas)} ({other_schemas} besides ai.capnp)")
@@ -984,7 +1432,7 @@ def main():
     print(f"E4 interfaces unreachable (all) : "
           f"{len([r for r in reports if r.startswith('E4')])} reported")
     for tag in ("E6", "E7", "E8", "E9", "E10", "E11", "E12", "E13", "E14",
-                "E15"):
+                "E15", "E16", "E17", "E18"):
         print(f"{tag} hits (all schemas)        : "
               f"{len([r for r in reports if r.startswith(tag)])}")
     print()

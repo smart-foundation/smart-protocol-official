@@ -28,6 +28,7 @@
 # ═══════════════════════════════════════════════════════════════════════
 
 using T = import "types.capnp";
+using C = import "capability.capnp";
 
 # ── Credential Strength ───────────────────────────────────────────────
 # Typed strength indicator with entropy bits. Backends report this on
@@ -282,15 +283,27 @@ struct RecoverySession {
     state @4 :RecoveryState;
     # Whether MFA is required during recovery.
     mfaRequired @5 :Bool;
-    # Whether the recovery requires admin approval.
-    adminApprovalRequired @6 :Bool;
+    # H2: `adminApprovalRequired @6 :Bool` became the canonical
+    # approval reference. A flag said "an admin must approve this
+    # someday" and left the caller to invent how; the canonical
+    # `Approval` reference IS the approval — the same reference, a
+    # bounded pull and a cancel that every approval in the tree is.
+    # Holding it is the authority to watch the decision and to answer a
+    # challenge; the grant it produces is an ordinary `Capability` and
+    # the receipt is the canonical `AuditEntry`.
+    approval @6 :C.Approval;
+    # The tree's extension point for a describing struct (E7). The H2
+    # fold made this struct hold a reference, so it is no longer
+    # "complete by construction" and must be extendable like the rest
+    # of the tree's describing structs. Appended: no ordinal moved.
+    metadata @7 :T.StringMap;
 }
 
 enum RecoveryState {
     initiated @0;       # Recovery flow started
     awaitingCode @1;    # Waiting for recovery code input
     awaitingMfa @2;     # Waiting for MFA verification
-    awaitingApproval @3; # Waiting for admin approval
+    awaitingApproval @3; # Waiting for the canonical approval decision
     inProgress @4;      # Recovery being processed
     completed @5;       # Recovery successful
     failed @6;          # Recovery failed
@@ -696,7 +709,11 @@ struct RecoveryResult {
         success @0 :Void;
         failed @1 :T.Error;
         requiresMfa @2 :MfaChallenge;
-        requiresApproval @3 :Void;
+        # H2: `requiresApproval @3 :Void` carried the NEED for an
+        # approval and nothing else, so the caller had to guess how to
+        # get one. It now carries the canonical `Approval` reference —
+        # the approval itself, not a promise of one.
+        requiresApproval @3 :C.Approval;
         custom @4 :Data;
     }
 }

@@ -1,6 +1,7 @@
 @0xa1b2c3d4e5f60010;
 
 using T = import "types.capnp";
+using C = import "capability.capnp";
 using import "capability.capnp".Capability;
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -24,7 +25,9 @@ using import "capability.capnp".Capability;
 #     arrival burst used to be able to flood one message.
 #   - codec :Text -> T.CodecId typed
 #   - custom/other variants on all enums
-#   - Recording consent typology (RecordConsentRequest formalized)
+#   - H2: the recording and microphone consent shapes are deleted; both
+#     surfaces ask for the tree's canonical approval (capability.capnp)
+#     and receive the canonical `AuditEntry` receipt
 #   - SpatialProfile has typed ChannelMode
 #   - DuckPolicy gained duckKind union
 #
@@ -83,7 +86,23 @@ interface Audio {
     setStreamSpatialProfile @25 (streamId :T.AudioStreamId, profile :SpatialProfile) -> T.VoidResult;
 
     # -- Recording --
-    recordConsent @26 (request :RecordConsentRequest) -> (decision :ConsentDecision);
+    # H2: the canonical approval primitive, not a second consent flow.
+    # The request is the tree's canonical `ApprovalRequest`; the result
+    # is the canonical `Approval` reference — a reference, a bounded
+    # pull and a cancel. The decision arrives on it, the grant is an
+    # ordinary `Capability`, and the receipt is the canonical
+    # `AuditEntry`.
+    #
+    # The recording-specific context travels in
+    # `ApprovalRequest.metadata`:
+    #   "appId"       the requesting application (T.AppId, as text)
+    #   "purpose"     the user-visible purpose string
+    #   "dataTypes"   comma-separated recordable data types (see the
+    #                 recordable-data-type conformance tokens below)
+    #   "perSession"  "true" when the grant must die with the session
+    # The request's `target` names what the grant covers (for example
+    # "audio/recording"); the provider resolves it.
+    recordConsent @26 (request :C.ApprovalRequest) -> (approval :C.Approval);
     declareRecordingPolicy @27 (policy :RecordingPolicy) -> T.VoidResult;
 
     # -- Codecs --
@@ -168,7 +187,21 @@ interface Audio {
 
     # -- Privacy Controls (microphone firewall) --
     getMicAccess @72 (appId :T.AppId) -> (access :MicAccess);
-    requestMicAccess @73 (request :MicAccessRequest) -> (decision :MicAccessDecision);
+    # H2: the canonical approval primitive, not a second decision shape.
+    # The request is the tree's canonical `ApprovalRequest`; the result
+    # is the canonical `Approval` reference, and the decision arrives on
+    # it as the canonical `ApprovalOutcome` with the canonical
+    # `AuditEntry` receipt.
+    #
+    # The microphone-specific context travels in
+    # `ApprovalRequest.metadata`:
+    #   "appId"          the requesting application
+    #   "sources"        comma-separated mic source types (see the
+    #                    mic-source conformance tokens below)
+    #   "purpose"        the user-visible purpose string
+    #   "foregroundOnly" "true" when the grant must die with the app
+    #   "duration"       the requested lifetime (T.Duration, as text)
+    requestMicAccess @73 (request :C.ApprovalRequest) -> (approval :C.Approval);
     revokeMicAccess @74 (appId :T.AppId) -> T.VoidResult;
     listMicAccess @75 () -> (access :List(MicAccessEntry));
     setMicPolicy @76 (policy :MicPolicy) -> T.VoidResult;
@@ -209,7 +242,7 @@ interface Audio {
     # -- Driver framework entry point --
     # An audio driver is a capability acquired once. Everything the
     # provider can do — set the system volume, route a stream, mute the
-    # device, revoke another app's microphone consent, disable hearing
+    # device, revoke another app's microphone access, disable hearing
     # protection — is reachable by anyone merely holding this `Audio`
     # reference, which is why it was never safe to hand out. Gating the
     # whole privileged surface behind one accessor follows ai.capnp:578-
@@ -471,32 +504,6 @@ enum ChannelMode {
     surround71 @6;   # was: surround_7_1
     ambisonic @7;
     custom @8;
-}
-
-struct RecordConsentRequest {
-    appId @0 :T.AppId;
-    purpose @1 :Text;
-    dataTypes @2 :List(RecordableDataType);
-    expiresAt @3 :T.Timestamp;
-    # Whether consent must be re-obtained every session.
-    perSession @4 :Bool;
-}
-
-enum RecordableDataType {
-    audio @0;
-    video @1;
-    biometric @2;
-    environmental @3;
-    custom @4;
-}
-
-struct ConsentDecision {
-    granted @0 :Bool;
-    grantedUntil @1 :T.Timestamp;
-    reason @2 :Text;
-    receiptId @3 :Text;
-    # Failure reason if denied.
-    denialReason @4 :T.Error;
 }
 
 struct RecordingPolicy {
@@ -1050,25 +1057,6 @@ enum MicSourceType {
     custom @4;
 }
 
-struct MicAccessRequest {
-    appId @0 :T.AppId;
-    sources @1 :List(MicSourceType);
-    purpose @2 :Text;
-    foregroundOnly @3 :Bool = true;
-    # Requested duration (null = session only).
-    duration @4 :T.Duration;
-}
-
-struct MicAccessDecision {
-    granted @0 :Bool;
-    # Which sources were actually granted.
-    grantedSources @1 :List(MicSourceType);
-    # Denial reason if not granted.
-    reason @2 :Text;
-    # Receipt for audit trail.
-    receiptId @3 :Text;
-}
-
 struct MicAccessEntry {
     appId @0 :T.AppId;
     access @1 :MicAccess;
@@ -1085,8 +1073,11 @@ struct MicAccessEntry {
 # rules or ship a list that grants everything by omission.
 #
 # Authority is expressed once, at acquisition: `requestMicAccess`
-# returns a MicAccessEntry that holds the granted capability
-# reference, and `revokeMicAccess` revokes it. There is no list of
+# returns the canonical `Approval` reference (H2 — it used to return a
+# `MicAccessDecision`, a second, audio-shaped decision grammar with a
+# bespoke `receiptId :Text`), the approval produces the granted
+# capability, and `revokeMicAccess` revokes it through the canonical
+# revocation algebra. There is no list of
 # names to keep in sync, and no second authority path for the same
 # decision.
 struct MicPolicy {
@@ -1327,3 +1318,33 @@ struct AudioZone {
     # Current route for this zone.
     route @5 :AudioRoute;
 }
+
+# ═══════════════════════════════════════════════════════════════════════
+# CONFORMANCE TOKENS — conventions, NOT contract
+#
+# The recordable-data-type vocabulary. Before the H2 wave this was a
+# closed `RecordableDataType` enum with a `custom` variant, so a 2046
+# data type could only be reported as a bare ordinal carrying no
+# semantics — and every consumer comparing
+# `type == RecordableDataType.audio` lost the comparison. The tokens
+# are open now: today's spellings are published, nothing requires them,
+# and an unrecognised token MUST be ignored rather than rejected.
+#
+# They travel in `ApprovalRequest.metadata` under the key "dataTypes",
+# comma-separated. They are CONTEXT — the authority is the `Capability`
+# the approval produces.
+# ═══════════════════════════════════════════════════════════════════════
+
+const recordableDataTypeAudio        :Text = "audio";
+const recordableDataTypeVideo        :Text = "video";
+const recordableDataTypeBiometric    :Text = "biometric";
+const recordableDataTypeEnvironmental :Text = "environmental";
+
+# The microphone-source vocabulary, as open spellings. The state
+# record (`MicAccess.allowedSources`) keeps the typed enum; the request
+# carries the spellings as text in `ApprovalRequest.metadata` under
+# "sources".
+const micSourceMicrophone  :Text = "microphone";
+const micSourceSystemAudio :Text = "systemAudio";
+const micSourceScreenAudio :Text = "screenAudio";
+const micSourceAmbient     :Text = "ambient";

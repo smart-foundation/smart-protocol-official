@@ -50,12 +50,12 @@
 # consistent, and a 2046 system gains nothing from it. Attenuation and
 # transfer, both typed and both error-honest, cover the real cases.
 #
-# ── H7: ENROLLMENT — THE FIRST CAPABILITY ─────────────────────────────
+# ── H7 + H2: THE APPROVAL PRIMITIVE — THE FIRST CAPABILITY ────────────
 #
-# THE HOLE THIS CLOSES: a peer that holds nothing could obtain nothing.
+# THE HOLE H7 CLOSES: a peer that holds nothing could obtain nothing.
 # `issue @0` says so out loud — "caller must hold authority by some
 # out-of-band mechanism" — which is honest, but leaves the protocol with
-# no contract-defined way to ACQUIRE the first authority. Enrollment is
+# no contract-defined way to ACQUIRE the first authority. Approval is
 # that way, and it is the whole flow in four steps:
 #
 #     request → approve/deny → scoped, expiring grant → receipt
@@ -65,8 +65,17 @@
 # and the decision itself is recorded as the tree's canonical audit
 # entry.
 #
-# WHAT ENROLLMENT IS NOT — each of these would be a SECOND AUTHORITY
-# GRAMMAR, which the doctrine forbids and E11 measures:
+# THE HOLE H2 CLOSES: that flow was invented AGAIN, per domain, under a
+# dozen different names — `recordConsent` in audio, `ContactConsent` in
+# contacts, a `consentProof` blob in speech, an `adminApprovalRequired`
+# flag in access, a `requiresConsent` denial reason in the compositor.
+# Each domain carried its own request shape, its own decision shape and
+# its own receipt-ish identifier, so "the user approved it" meant five
+# different things, none of them the same as the canonical decision. One
+# primitive now carries all of them: the `Approval*` family below.
+#
+# WHAT AN APPROVAL IS NOT — each of these would be a SECOND AUTHORITY
+# GRAMMAR, which the doctrine forbids and E11/E18 measure:
 #
 #   - not a role model: no uid, no gid, no `CAP_*` flag, no role
 #     string, no group name;
@@ -74,16 +83,19 @@
 #     PLACE, not a permission, and none of them is an input here;
 #   - not a peer-identity model: the requester proves what it can
 #     prove (an opaque `proof` the provider evaluates), and the
-#     provider binds the grant to the HOLDER OF THE ENROLLMENT
-#     REFERENCE — not to a name it was told to trust.
+#     provider binds the grant to the HOLDER OF THE APPROVAL
+#     REFERENCE — not to a name it was told to trust;
+#   - not a consent-flow model: there is no second "consent" request
+#     shape anywhere in the tree. A domain that needs an approval asks
+#     for one with THIS grammar.
 #
 # THE PAIR WITH H0 (discovery.capnp): the provider ANNOUNCES itself
 # with an attestation; the peer OBSERVES the announcement, verifies the
 # attestation, learns the provider's address FROM THE ANNOUNCEMENT,
-# reaches the provider's capability service there, and enrolls THERE.
-# The first grant flows from the provider's capability service — never
-# from a path, never from a pre-shared path assumption, never from a
-# peer-identity string.
+# reaches the provider's capability service there, and asks for approval
+# THERE. The first grant flows from the provider's capability service —
+# never from a path, never from a pre-shared path assumption, never from
+# a peer-identity string.
 # ═══════════════════════════════════════════════════════════════════════
 
 using T = import "types.capnp";
@@ -235,10 +247,10 @@ interface CapabilityService {
     # some out-of-band mechanism; this is the genesis point).
     #
     # H7: the contract now defines that out-of-band mechanism —
-    # `enroll @16` below is the enrollment path a peer that holds
-    # NOTHING uses, and `enrollmentAdmin @17` is who decides it. An
+    # `enroll @16` below is the approval path a peer that holds
+    # NOTHING uses, and `approvalAdmin @17` is who decides it. An
     # implementation that exposes `issue` without that precondition
-    # bypasses enrollment; the precondition is stated here and is
+    # bypasses approval; the precondition is stated here and is
     # recorded as residual risk in the H7 receipt, because re-gating an
     # existing ordinal is a wire change this append-only wave does not
     # make.
@@ -293,17 +305,27 @@ interface CapabilityService {
     # Generate a compliance report for a time window.
     generateComplianceReport @15 (windowStart :T.Timestamp, windowEnd :T.Timestamp) -> (report :ComplianceReport);
 
-    # ── H7: the first capability ─────────────────────────────────────
+    # ── H7 + H2: the first capability, and the one approval primitive ──
     # Request authority for the first time. The requester holds
     # NOTHING: it names what it wants, proves what it can, and the
     # provider decides. The decision arrives on the returned
-    # enrollment reference — a reference, a bounded pull and a cancel,
+    # approval reference — a reference, a bounded pull and a cancel,
     # the tree's one subscription model.
-    enroll @16 (request :EnrollmentRequest) -> (enrollment :Enrollment);
+    #
+    # The method NAME is the pre-H2 spelling and stays: it is an
+    # existing ordinal and this wave does not rename shipped methods.
+    # What it carries is the canonical grammar.
+    enroll @16 (request :ApprovalRequest) -> (approval :Approval);
 
     # The gated approval surface. Holding the returned reference IS
-    # the authority to decide enrollments; no method takes a token.
-    enrollmentAdmin @17 (authority :Capability) -> (admin :EnrollmentAdmin);
+    # the authority to decide approvals; no method takes a token.
+    #
+    # The method NAME changed from `enrollmentAdmin` to `approvalAdmin`
+    # in the H2 wave: the vocabulary it serves is now the canonical
+    # approval grammar, and a name that says "enrollment" for the
+    # approval surface was the last place the old vocabulary hid. The
+    # ORDINAL did not move (@17 is @17).
+    approvalAdmin @17 (authority :Capability) -> (admin :ApprovalAdmin);
 }
 
 # Cascade control for revocation.
@@ -458,13 +480,15 @@ enum AuditEventType {
     groupModified @8;
     snapshotTaken @9;
     custom @10;
-    # H7 (enrollment). APPENDED, never renumbered: `custom @10` stays
+    # H7/H2 (approval). APPENDED, never renumbered: `custom @10` stays
     # exactly where it was and remains the catch-all — these three are
     # named instances of it, and named instances take fresh ordinals
-    # because ordinals never move.
-    enrollmentRequested @11;
-    enrollmentApproved @12;
-    enrollmentDenied @13;
+    # because ordinals never move. The H2 wave renamed the three
+    # variants from `enrollment*` to `approval*`; the ORDINALS are the
+    # ones the H7 wave published.
+    approvalRequested @11;
+    approvalApproved @12;
+    approvalDenied @13;
 }
 
 struct AuditFilter {
@@ -542,14 +566,38 @@ enum ComplianceSeverity {
 }
 
 # ═══════════════════════════════════════════════════════════════════════
-# H7 — ENROLLMENT: HOW A NEW PEER OBTAINS ITS FIRST CAPABILITY
+# H7 + H2 — THE APPROVAL PRIMITIVE
 #
-# The shapes behind `enroll @16` and `enrollmentAdmin @17`. The file's
+# The shapes behind `enroll @16` and `approvalAdmin @17`. The file's
 # header states the doctrine; this section is the shape.
+#
+# H2 renamed this family from `Enrollment*` to `Approval*` and made it
+# the tree's ONE approval grammar. Before this wave the protocol had a
+# dozen consent vocabularies — `recordConsent` in audio, `ContactConsent`
+# in contacts, a `consentProof` blob in speech, an
+# `adminApprovalRequired` flag in access, a `requiresConsent` denial
+# reason in the compositor — each with its own request shape, its own
+# decision shape and its own receipt-ish identifier. They are folded
+# here: a domain that needs an approval asks with `ApprovalRequest` and
+# gets an `Approval` reference; the decision is an `ApprovalOutcome`;
+# the grant is an `ApprovalGrant` carrying the canonical `Capability`;
+# the receipt is the canonical `AuditEntry`.
+#
+# The two halves of one flow, and the difference between them:
+#
+#   ApprovalRequest   what the REQUESTER asks for. Target, operations,
+#                     scope, expiry, proof, context. Never a decision.
+#   ApprovalTerms     what the APPROVER grants. Operations, scope,
+#                     expiry. The provider may narrow, never widen.
+#
+# A domain's own vocabulary (which data types a recording covers, which
+# contact is being shared, which scope token applies) is CONTEXT, and
+# context is `metadata :T.StringMap` — never authority. The scope
+# tokens the tree publishes live at the bottom of this file.
 # ═══════════════════════════════════════════════════════════════════════
 
 # The request a new peer submits when it holds nothing yet.
-struct EnrollmentRequest {
+struct ApprovalRequest {
     # The target the grant should cover — the same free-form target
     # vocabulary `IssueRequest.target` uses. The backend resolves it;
     # the protocol never says what a target means.
@@ -576,7 +624,7 @@ struct EnrollmentRequest {
 }
 
 # The terms of a grant: what is allowed, and for how long.
-struct EnrollmentGrantTerms {
+struct ApprovalTerms {
     # The operations granted — a subset of what the request asked for.
     operations @0 :List(Operation);
     # The scope granted: which subtree, which rate, whether the holder
@@ -592,22 +640,22 @@ struct EnrollmentGrantTerms {
     metadata @3 :T.StringMap;
 }
 
-# An approved enrollment: the grant, and the receipt that records it.
-struct EnrollmentGrant {
+# An approved request: the grant, and the receipt that records it.
+struct ApprovalGrant {
     # The grant itself: a `Capability`, like every other authority in
     # the protocol. Scoped by its constraints; dead at its expiry.
     capability @0 :Capability;
     # The canonical audit receipt — `AuditEntry`, the tree's ONE
     # authority audit shape. The receipt is the tree's grammar USED,
-    # not a bespoke enrollment receipt.
+    # not a bespoke approval receipt.
     receipt @1 :AuditEntry;
     # Free-form metadata. Never authority.
     metadata @2 :T.StringMap;
 }
 
-# A refused enrollment: the reason the requester sees, and the receipt
+# A refused request: the reason the requester sees, and the receipt
 # the auditor reads. A denial is auditable too.
-struct EnrollmentDenial {
+struct ApprovalDenial {
     # Why the request was refused. The reason IS the answer; a denial
     # with no reason is not honest.
     reason @0 :Text;
@@ -618,19 +666,19 @@ struct EnrollmentDenial {
 }
 
 # A request that has not been decided yet.
-struct EnrollmentPending {
+struct ApprovalPending {
     # When the request was submitted.
     requestedAt @0 :T.Timestamp;
     # The provider-issued handle for this request. It identifies the
     # REQUEST for the approver's list; it grants nothing and names
     # nobody.
-    requestId @1 :EnrollmentRequestId;
+    requestId @1 :ApprovalRequestId;
     # Free-form metadata. Never authority.
     metadata @2 :T.StringMap;
 }
 
 # A provider asking for more before it decides.
-struct EnrollmentChallenge {
+struct ApprovalChallenge {
     # The opaque challenge bytes. The provider says WHAT it wants in
     # `metadata`; the bytes carry the challenge. The protocol names no
     # form: a nonce to sign, a question to answer, a second factor to
@@ -641,62 +689,62 @@ struct EnrollmentChallenge {
 }
 
 # What the provider decided.
-struct EnrollmentOutcome {
+struct ApprovalOutcome {
     union {
         # Approved: the scoped, expiring grant, and its receipt.
-        granted @0 :EnrollmentGrant;
+        granted @0 :ApprovalGrant;
         # Refused: the reason, and its receipt.
-        denied @1 :EnrollmentDenial;
+        denied @1 :ApprovalDenial;
         # Not decided yet.
-        pending @2 :EnrollmentPending;
+        pending @2 :ApprovalPending;
         # A decision kind this schema does not name.
         unknown @3 :T.UnknownEvent;
     }
 }
 
-# One event on the enrollment stream.
-struct EnrollmentEvent {
+# One event on the approval stream.
+struct ApprovalEvent {
     timestamp @0 :T.Timestamp;
     union {
         # The provider decided.
-        decided @1 :EnrollmentOutcome;
+        decided @1 :ApprovalOutcome;
         # The provider needs something more from the requester.
-        challenged @2 :EnrollmentChallenge;
+        challenged @2 :ApprovalChallenge;
         # A kind this schema does not name.
         unknown @3 :T.UnknownEvent;
     }
 }
 
 # A request as the approver sees it.
-struct EnrollmentRecord {
+struct ApprovalRecord {
     # The provider-issued handle for the request.
-    requestId @0 :EnrollmentRequestId;
+    requestId @0 :ApprovalRequestId;
     # The request as submitted.
-    request @1 :EnrollmentRequest;
+    request @1 :ApprovalRequest;
     # When it was submitted.
     requestedAt @2 :T.Timestamp;
     # Whether a decision has been made.
     decided @3 :Bool;
     # The grant, when it was approved.
-    grant @4 :EnrollmentGrant;
+    grant @4 :ApprovalGrant;
     # Free-form metadata. Never authority.
     metadata @5 :T.StringMap;
 }
 
-# The provider-issued handle for one enrollment request. Opaque: it
+# The provider-issued handle for one approval request. Opaque: it
 # identifies a REQUEST for the approver's list, grants nothing, and
 # names nobody.
-struct EnrollmentRequestId {
+struct ApprovalRequestId {
     id @0 :UInt64;
 }
 
-# The requester's handle on one enrollment request. Holding it IS the
+# The requester's handle on one approval request. Holding it IS the
 # authority to observe the outcome and to answer a challenge; no
 # method takes a token.
-interface Enrollment {
+interface Approval {
     # Bounded pull: the caller states how many events it will take, so
     # a burst of provider events cannot flood one message.
-    pull @0 (maxEvents :UInt32) -> (events :List(EnrollmentEvent));
+    pull @0 (maxEvents :UInt32) -> (events :List(ApprovalEvent));
     # Answer a challenge the provider issued.
     answer @1 (proof :T.DataHandle) -> T.VoidResult;
     # Withdraw the request. A decision the provider has not yet made is
@@ -705,16 +753,44 @@ interface Enrollment {
 }
 
 # The provider's approval surface. Holding the returned reference IS
-# the authority to decide enrollments: no method takes a token.
-interface EnrollmentAdmin {
+# the authority to decide approvals: no method takes a token.
+interface ApprovalAdmin {
     # Approve a pending request: issue the scoped, expiring grant and
     # return it with its canonical audit receipt.
-    approve @0 (requestId :EnrollmentRequestId, terms :EnrollmentGrantTerms)
-             -> (grant :EnrollmentGrant);
+    approve @0 (requestId :ApprovalRequestId, terms :ApprovalTerms)
+             -> (grant :ApprovalGrant);
     # Refuse a pending request. The reason is what the requester sees;
     # the receipt is what the auditor reads.
-    deny @1 (requestId :EnrollmentRequestId, reason :Text) -> (receipt :AuditEntry);
+    deny @1 (requestId :ApprovalRequestId, reason :Text) -> (receipt :AuditEntry);
     # The requests waiting for a decision.
     listPending @2 (pagination :T.Pagination)
-               -> (requests :List(EnrollmentRecord), total :UInt32);
+               -> (requests :List(ApprovalRecord), total :UInt32);
 }
+
+# ═══════════════════════════════════════════════════════════════════════
+# CONFORMANCE TOKENS — conventions, NOT contract
+#
+# The approval SCOPE vocabulary: an open token saying WHAT an approval
+# covers, so a provider can grant "sharing" without granting
+# "marketing". These spellings moved here from contacts.capnp's
+# `consent*` constants in the H2 wave — the scope belongs to the
+# approval grammar, not to the contact domain that happened to publish
+# it first.
+#
+# Nothing requires these tokens, and an unrecognised token MUST be
+# ignored rather than rejected: a 2046 jurisdiction needs
+# "profiling", "automatedDecision" or "crossBorderTransfer", and a
+# closed list could not record a lawful refusal.
+#
+# A scope token is CONTEXT, never authority. It travels in
+# `ApprovalRequest.metadata` under the key "scope" (and in
+# `ApprovalTerms.metadata` when the approver narrows it); the
+# authority is the `Capability` the approval produces, and its scope is
+# `Capability.constraints`.
+# ═══════════════════════════════════════════════════════════════════════
+
+const approvalScopeStorage   :Text = "storage";
+const approvalScopeSharing   :Text = "sharing";
+const approvalScopeAnalytics :Text = "analytics";
+const approvalScopeMarketing :Text = "marketing";
+const approvalScopeAll       :Text = "all";
