@@ -1,0 +1,37 @@
+name: gate
+
+# The contract's own gate, run on every push and pull request. Nothing lands
+# that the validator or the documentation-count gate refuses.
+#
+#   validate.sh  capnp compile, 89/89, then scripts/validate.py (rules E1-E18)
+#   check_docs.py  every documented count recomputed from schema/
+#
+# The gate is the doctrine's enforcement: a change that adds a finding either
+# fixes it or justifies it in the schema's own header.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: capnp toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y capnproto
+          capnp --version
+
+      - name: compile and validate
+        run: bash scripts/validate.sh
+
+      - name: documentation counts
+        run: python3 scripts/check_docs.py

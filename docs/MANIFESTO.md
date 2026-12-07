@@ -118,7 +118,7 @@ remote
 
 **library** (link and call), **CLI** (the `smart` command), **IPC** (Cap'n Proto over shared memory), **file** (declarative configuration), **network** (TCP/WebSocket, remote), **script** (`.smart`). The shapes are equal because the contract does not know which shape is calling — an agent calling over TCP has exactly the power of a human typing a command, and the reference implementation's userspace already speaks Cap'n Proto over shared memory with a doorbell.
 
-The surface: 89 schemas, 303 interfaces, roughly 49,500 lines — kernel, boot, HAL, devices, storage, network, UI, security, intelligence. Every schema carries its header as an argument: what the contract is, who consumes it, what is deliberately opaque, and what was deleted and why. The documentation is inside the artifact, where it cannot drift.
+The surface: 89 schemas, 307 interfaces, 50,259 lines — kernel, boot, HAL, devices, storage, network, UI, security, intelligence. Every schema carries its header as an argument: what the contract is, who consumes it, what is deliberately opaque, and what was deleted and why. The documentation is inside the artifact, where it cannot drift.
 
 The anatomy is the same in every file, and it is readable in a minute. A schema id, then the argument, then the imports, then types ids-first, then interfaces, then events, then the conformance constants that publish today's spellings without making them contract. If a schema ever surprises you, its header has already told you why it looks that way — the revamp wrote the reasons down inside the files themselves, so the next reader does not have to recover them from a diff. That is also why this document can be short: the tree defends itself.
 
@@ -164,7 +164,7 @@ The moat era is ending. Contracts outlive their gardens — TCP/IP, HTTP, SQL, C
 
 ---
 
-*smart-protocol — 89 schemas, 303 interfaces, one wire format, zero frozen nouns. The gate is green. Implement against it.*
+*smart-protocol — 89 schemas, 307 interfaces, one wire format, zero frozen nouns. The gate is green. Implement against it.*
 
 ---
 
