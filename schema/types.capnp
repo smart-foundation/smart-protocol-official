@@ -1733,8 +1733,8 @@ struct TimeRange {
 struct DeviceGroupId { id @0 :UInt64; }
 
 # ── TLS Version ───────────────────────────────────────────────
-# DELETED in the 2026-10-10 integration pass (decision recorded in
-# audit-revamp/INTEGRATION-REPORT.md). It was an unconsumed eternal type:
+# DELETED in the 2026-10-10 integration pass. It was an unconsumed
+# eternal type:
 # `socket.capnp` now types a version as an open token, so nothing in the
 # tree referred to this enum, and an enum no schema reads is pure weight
 # in the file every other schema imports. It was also an R1 violation —

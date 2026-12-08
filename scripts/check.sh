@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compile-check helper: type-checks capnp schemas without a code generator,
 # against the CURRENT canonical tree.
-cd /home/lufuno/smart/smart-protocol-official/schema || exit 1
+cd "$(dirname "$0")/../schema" || exit 1
 fail=0
 for f in "$@"; do
   if ! capnp compile -I. --no-standard-import -o- "$f" >/dev/null 2>/tmp/kcapnp_err; then
