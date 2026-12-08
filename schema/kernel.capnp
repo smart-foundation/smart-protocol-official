@@ -19,7 +19,7 @@
 # The pre-revamp file exposed scheduler-state introspection, CLONE_*
 # fork semantics, live kernel swapping, mesh networking, container and
 # unikernel taxonomies, formal-proof artifacts, and four interfaces that
-# hand out raw addresses — plus six (naledzi: seven) interfaces that no
+# hand out raw addresses — plus six interfaces that no
 # method in the protocol returned, so nothing could call them. All of it
 # is gone. What remains is implementable by a microkernel with no
 # scheduler knowledge, no format knowledge and one bootstrap pointer.
@@ -37,12 +37,11 @@
 #     with process.capnp. A capability kernel has no zombie and must not
 #     be forced to invent one (DESIGN_PRINCIPLES.md:178).
 #   * `CapOperation` / `CapRights` — a second, narrower authority
-#     vocabulary beside capability.capnp's `Operation`. Naledzi already
-#     made this change; the canonical `Operation` is imported here.
+#     vocabulary beside capability.capnp's `Operation`: the canonical
+#     `Operation` is imported here.
 #   * `SmpService`, `IpiService`, `PerCpuService`, `KernelSwapService`,
-#     `AbSlotService`, `MultiKernelCoordinator` (and naledzi's
-#     `EventSubscriptionService`) — unreachable by R8, and machinery the
-#     header excludes. Nothing could obtain them; nothing did.
+#     `AbSlotService`, `MultiKernelCoordinator` — unreachable by R8, and
+#     machinery the header excludes. Nothing could obtain them; nothing did.
 #   * `issueCapability` / `publishCapability` / `enterNamespace` /
 #     `capabilities` — capability issuance is capability.capnp's
 #     `CapabilityService.issue`, and delegation is its `attenuate` +

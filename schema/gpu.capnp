@@ -3,7 +3,7 @@
 # ═══════════════════════════════════════════════════════════════════════
 # GPU — vendor-agnostic graphics acceleration contract.
 #
-# Naledzi does not embed vendor APIs (Vulkan, Metal, OpenGL, D3D12,
+# This contract does not embed vendor APIs (Vulkan, Metal, OpenGL, D3D12,
 # CUDA). The protocol defines the contract; backends implement it.
 # A userspace GPU driver (gpu-intel, gpu-amd, gpu-nvidia) speaks this
 # interface and the OS hosts it.
