@@ -18,7 +18,7 @@ The post-app era has a mechanical meaning, not a fashionable one. When the calle
 
 The claim is simple and it is load-bearing: a contract this clean makes implementations disposable. Swap the kernel, the compositor, the audio server, the AI backend, the filesystem, the init system — userspace does not notice, because userspace never spoke to an implementation. It spoke to the contract. Everything else in computing is argued over. This is the part that is agreed.
 
-What this document does not claim is equally deliberate. This repository is the contract, the doctrine and the gate — not a finished runtime. The reference OS that boots and speaks it exists and feeds the schemas; the CLI and library backends are being built; the ambitions below are labelled as ambitions because an unlabelled ambition is a lie with a deadline. The unforgivable sin in a contract repository is a claim the artifact cannot back, and every sentence here is meant to survive a diff.
+What this document does not claim is equally deliberate. This repository is the contract, the doctrine and the gate — not a finished runtime. The CLI and library backends are being built; the ambitions below are labelled as ambitions because an unlabelled ambition is a lie with a deadline. The unforgivable sin in a contract repository is a claim the artifact cannot back, and every sentence here is meant to survive a diff.
 
 ---
 
@@ -116,7 +116,7 @@ TCP / WebSocket      `.smart` script
 remote
 ```
 
-**library** (link and call), **CLI** (the `smart` command), **IPC** (Cap'n Proto over shared memory), **file** (declarative configuration), **network** (TCP/WebSocket, remote), **script** (`.smart`). The shapes are equal because the contract does not know which shape is calling — an agent calling over TCP has exactly the power of a human typing a command, and the reference implementation's userspace already speaks Cap'n Proto over shared memory with a doorbell.
+**library** (link and call), **CLI** (the `smart` command), **IPC** (Cap'n Proto over shared memory), **file** (declarative configuration), **network** (TCP/WebSocket, remote), **script** (`.smart`). The shapes are equal because the contract does not know which shape is calling — an agent calling over TCP has exactly the power of a human typing a command.
 
 The surface: 89 schemas, 309 interfaces, 51,285 lines — kernel, boot, HAL, devices, storage, network, UI, security, intelligence. Every schema carries its header as an argument: what the contract is, who consumes it, what is deliberately opaque, and what was deleted and why. The documentation is inside the artifact, where it cannot drift.
 
@@ -148,9 +148,9 @@ Six things, in ascending order of how little of them exist yet. The first is run
 
 ## V. The posture
 
-We do not need adopters to be right. We are setting a trend, and every product the company ships will speak this contract. That is the whole adoption strategy: the contract is free to implement, the reference implementations exist, and the products that matter to us speak it because we built them to. The era's durable artifact is the contract, and we are writing it. An implementer who reads this repository gets the full grammar in an afternoon — three schemas deep, they have the whole model.
+We do not need adopters to be right. We are setting a trend, and every product the company ships will speak this contract. That is the whole adoption strategy: the contract is free to implement, and the products that matter to us speak it because we built them to. The era's durable artifact is the contract, and we are writing it. An implementer who reads this repository gets the full grammar in an afternoon — three schemas deep, they have the whole model.
 
-So we will not behave like a company that needs permission. There is no partner program, no certification tax, no vendor lock, no adoption funnel. The schemas are MIT OR Apache-2.0, your choice; the gate is in the repository, your choice to run; the reference OS exists, your choice to study it. A contract that needs its owners to win is not a contract, it is a product with better branding. The trend we are setting is simpler than adoption: implementations that speak one grammar, so that the next era's durable artifact gets written by whoever writes it best.
+So we will not behave like a company that needs permission. There is no partner program, no certification tax, no vendor lock, no adoption funnel. The schemas, the validator and the gate are in this repository for anyone to read, check and run; the copyright licence under which they are published is the foundation's decision and is stated in the repository's licence file when made. A contract that needs its owners to win is not a contract, it is a product with better branding. The trend we are setting is simpler than adoption: implementations that speak one grammar, so that the next era's durable artifact gets written by whoever writes it best.
 
 Which is why the credibility pledge is absolute:
 

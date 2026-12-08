@@ -162,4 +162,8 @@ Implementation guide: `docs/implementer.md` (minimum viable implementation, 5-st
 
 ## License
 
-MIT OR Apache-2.0 (your choice)
+Source-available. The licence decision is the foundation's to publish, and it
+is not made here yet: no file in this repository grants a copyright licence,
+and an earlier README that claimed MIT OR Apache-2.0 was a mistake published
+without the owner's decision. Everything needed to read, build and check the
+contract is in the repository.
