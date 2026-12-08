@@ -23,12 +23,21 @@ What it does, and why that shape:
       field then means "the backend could not determine" rather than
       "trace", which is the entire point of the rule.
 
-  E10 and E11 are reported, not rewritten: each of the 65 positions needs a
-      naming decision that a regex cannot make responsibly, and the report
-      below is the input for that pass.
+  E10 runs as its own pass, after E7/E8, because it is driven by the
+      validator's live report: inserting an E7 field shifts the line numbers
+      that report names, so a combined run would compute stale offsets. Run
+      `--apply` first, then `--e10 --apply`. E11 is not rewritten here — its
+      positions are documented design decisions, carried as exemptions in
+      validate.py itself (see CAPABILITY_OBJECT_HOME and
+      AUTHORITY_FALSE_POSITIVES there).
 
-Usage:  python3 scripts/cleanup_wave.py --apply     # write the changes
-        python3 scripts/cleanup_wave.py             # dry run
+Usage:  python3 scripts/cleanup_wave.py             # E7 + E8, dry run
+        python3 scripts/cleanup_wave.py --apply     # E7 + E8, write
+        python3 scripts/cleanup_wave.py --e10       # E10, dry run
+        python3 scripts/cleanup_wave.py --e10 --apply  # E10, write
+
+Pass 1 rewrites files as it goes; pass 2 reads what pass 1 wrote, so the
+validator report it consumes is always about the bytes on disk.
 """
 
 from __future__ import annotations
@@ -127,6 +136,14 @@ def enum_fixes(src: str) -> list[tuple[int, int, str]]:
     return out
 
 
+def validator_report() -> str:
+    """The validator's own report, re-run on the bytes now on disk."""
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "validate.py")],
+        capture_output=True, text=True, cwd=ROOT,
+    ).stdout
+
+
 def e10_fixes() -> list[tuple[str, int, int, str]]:
     """(file, start, end, replacement) for every reported bulk payload.
 
@@ -142,10 +159,7 @@ def e10_fixes() -> list[tuple[str, int, int, str]]:
     becomes the same handle type.
     """
     out: list[tuple[str, int, int, str]] = []
-    report = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "validate.py")],
-        capture_output=True, text=True, cwd=ROOT,
-    ).stdout
+    report = validator_report()
     for line in report.splitlines():
         m = re.match(r"\s*E10 (\S+\.capnp):(\d+) ", line)
         if not m:
@@ -168,24 +182,75 @@ def e10_fixes() -> list[tuple[str, int, int, str]]:
                                 body, re.M)
                 if not hit:
                     continue
-                typ = re.search(r"(List\([^)]*\)|Data)\b", hit.group(0))
+                # A word boundary after a closing parenthesis never matches
+                # (`)` and the following `;` are both non-word), so `\b`
+                # skipped every List(...) case. A negative lookahead rejects
+                # only the real continuation (DataHandle), which is correct.
+                typ = re.search(r"(List\([^)]*\)|Data)(?!\w)", hit.group(0))
                 if typ:
+                    # The colon is already in the source before the type
+                    # token the span covers; the replacement is the type
+                    # name alone, or the field would read `::T.DataHandle`.
                     out.append((name, body_start + hit.start() + typ.start(),
-                                body_start + hit.start() + typ.end(), ":T.DataHandle"))
+                                body_start + hit.start() + typ.end(), "T.DataHandle"))
                 break
         elif method_param:
-            pname = method_param.group(3)
-            hit = re.search(r"\(%s\s*:\s*(List\([^)]*\)|Data)(?!\w)" % pname, src)
-            if hit:
-                typ = re.search(r"(List\([^)]*\)|Data)\b", hit.group(0))
-                if typ:
-                    out.append((name, hit.start() + typ.start(),
-                                hit.start() + typ.end(), ":T.DataHandle"))
+            method, pname = method_param.group(2), method_param.group(3)
+            # Search inside the method's own signature, and accept a comma
+            # as well as the opening paren before the parameter: a payload
+            # parameter is often not the first one (`sendMeshMessage @42
+            # (destination :T.DeviceAddress, data :Data, appKeyId :Text)`).
+            sig = re.search(r"\b%s\s*@\d+\s*\(([^)]*)\)" % method, src)
+            if sig:
+                hit = re.search(r"(^|,\s*)%s\s*:\s*(List\([^)]*\)|Data)(?!\w)"
+                                % pname, sig.group(1))
+                if hit:
+                    typ = re.search(r"(List\([^)]*\)|Data)(?!\w)", hit.group(0))
+                    if typ:
+                        base = sig.start(1)
+                        out.append((name, base + hit.start() + typ.start(),
+                                    base + hit.start() + typ.end(),
+                                    "T.DataHandle"))
     return out
+
+
+def e10_main(apply: bool) -> int:
+    """The second pass: bulk payloads become T.DataHandle, by name.
+
+    Guards the invariant the offsets depend on: E7 fields and E8 shifted
+    ordinals move the lines the report names, so this pass refuses to run
+    while either rule still reports.
+    """
+    report = validator_report()
+    if re.search(r"^\s*E[78] \S+\.capnp:\d+ ", report, re.M):
+        print("E7/E8 residuals remain — run the first pass before this one")
+        return 1
+    fixes = e10_fixes()
+    by_file: dict[str, list[tuple[int, int, str]]] = {}
+    for name, start, end, repl in fixes:
+        by_file.setdefault(name, []).append((start, end, repl))
+    n10 = 0
+    for path in sorted(SCHEMA_DIR.glob("*.capnp")):
+        edits = by_file.get(path.name)
+        if not edits:
+            continue
+        src = path.read_text(encoding="utf-8")
+        for start, end, text in sorted(edits, key=lambda e: e[0], reverse=True):
+            src = src[:start] + text + src[end:]
+            n10 += 1
+        if apply:
+            path.write_text(src, encoding="utf-8")
+            print(f"rewrote {path.name}: +{len(edits)} bulk-payload handles")
+    print(f"{'applied' if apply else 'would apply'}: {n10} bulk payloads -> T.DataHandle")
+    if not apply:
+        print("re-run with --e10 --apply to write them")
+    return 0
 
 
 def main() -> int:
     apply = "--apply" in sys.argv
+    if "--e10" in sys.argv:
+        return e10_main(apply)
     files = sorted(SCHEMA_DIR.glob("*.capnp"))
     n7 = n8 = 0
     for path in files:
