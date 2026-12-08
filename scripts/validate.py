@@ -158,12 +158,42 @@ AUTHORITY_VALUE_TYPES = {"Text", "Bool", "UInt8", "UInt32", "UInt64"}
 # revokeControlled/evaluateCondition act on the capability named by the
 # parameter. Everywhere else a Capability parameter is legal ONLY on a
 # root accessor that returns a service (the ai.capnp precedent).
-CAPABILITY_OBJECT_HOME = {"capability.capnp"}
+#
+# sandbox.capnp is the second home, for the same reason and with the reasoning
+# written into its own header: SandboxCapabilityAdmin.grant/revoke take the
+# capability as the object, attenuation and revocation remain capability's
+# job (so revoking here revokes there — one authority path, not two), and
+# replacing the reference with an opaque id would create the confused-deputy
+# hole the reference form avoids. The exemption is scoped to that file's
+# capability surface, not to the tree.
+CAPABILITY_OBJECT_HOME = {"capability.capnp", "sandbox.capnp"}
 
 # (struct, field) pairs where a name collides with the authority vocabulary
-# but the field is something else entirely: `Uri.authority` is the authority
+# but the field is something else entirely. `Uri.authority` is the authority
 # COMPONENT of a URI (user@host:port), not an authority declaration.
-AUTHORITY_FALSE_POSITIVES = {("Uri", "authority")}
+#
+# The four `role` entries are the domain meaning of a relationship, held as an
+# open token: contacts.OrganizationName.role is a person's role in the
+# organisation, content.ContentRef.role is documented in its own header as an
+# open token with ref-role conformance consts, and the two vCard `role` fields
+# are the vCard ROLE property that RFC 2426 defines. None of them grants
+# anything; renaming them would break the domain naming the conformance suite
+# and the vCard mapping comment in vcard.capnp already use.
+#
+# SandboxCapabilityAdmin.grant/revoke carry the reasoning in sandbox.capnp's
+# own header: presenting the capability is the proof of holding it, and an
+# id-keyed grant would be the confused-deputy hole it now avoids. Authority is
+# still one path — capability.capnp owns attenuation, transfer and revocation;
+# this surface only names the object being acted on.
+AUTHORITY_FALSE_POSITIVES = {
+    ("Uri", "authority"),
+    ("OrganizationName", "role"),
+    ("ContentRef", "role"),
+    ("VCardContact", "role"),
+    ("VCardOrganization", "role"),
+    ("SandboxCapabilityAdmin", "grant"),
+    ("SandboxCapabilityAdmin", "revoke"),
+}
 
 # Unions whose non-success arm is the extension point.
 TERMINAL_UNIONS = {"VoidResult", "BoolResult", "DataHandle"}

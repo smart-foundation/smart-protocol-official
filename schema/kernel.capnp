@@ -81,6 +81,7 @@ struct TaskInfo {
     cpuTime @10 :T.Duration;
     memoryBytes @11 :UInt64;
     # Open metadata the backend chooses to report.
+    extensions @12 :T.StringMap; # open; backend-declared keys
 }
 
 struct RegionSpec {
@@ -96,6 +97,7 @@ struct RegionSpec {
     label @4 :Text;
     # Optional alignment (must be power of two, zero = default).
     alignment @5 :UInt32;
+    extensions @6 :T.StringMap; # open; backend-declared keys
 }
 
 struct RegionInfo {
@@ -105,6 +107,7 @@ struct RegionInfo {
     label @3 :Text;
     backing @4 :UInt64;
     sharedWith @5 :List(T.ProcessId);
+    extensions @6 :T.StringMap; # open; backend-declared keys
 }
 
 # What a caller waits on. A (domain, topic) pair is an opaque match key:
@@ -162,11 +165,13 @@ struct ExitedTask {
     pid @0 :T.ProcessId;
     exitStatus @1 :T.ExitStatus;
     reason @2 :T.Error;
+    extensions @3 :T.StringMap; # open; backend-declared keys
 }
 
 struct SignaledTask {
     pid @0 :T.ProcessId;
     signal @1 :Signal;
+    extensions @2 :T.StringMap; # open; backend-declared keys
 }
 
 struct TaskEvent {
