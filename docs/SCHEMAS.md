@@ -4,7 +4,7 @@ Complete index of the smart-protocol tree: **89 schemas, 311 interfaces** (verif
 
 The tree changed shape in the 2026-10-10 revamp. Four files were **deleted**, and this document replaces a catalog that still described them: `ipc-message.capnp` (a 9-line dead duplicate), `filesystem.capnp` (absorbed by `files.capnp` / `mount.capnp`), `surface.capnp` (absorbed by `compositor.capnp`), `textinput.capnp` (absorbed by `ime.capnp`). One file was **imported**: `gpu.capnp`. The pre-revamp `ramfs.capnp` no longer exists. Every count below reflects the current tree — 18 + 20 + 18 + 16 + 17 files across the five revamp batches = 89.
 
-Gate status at the same run: `python3 scripts/validate.py` — parsed 89 schemas, exit 0, `PASSED`. Every rule, E1 through E18, is at zero **tree-wide**: E1 (zero enums in `ai.capnp`), E2 (no bulk lists in `ai.capnp`), E4 and E14 (all interfaces reachable), E6 (every union carries an extension point), E7 (every struct carries an open extension point), E8 (every enum opens with a neutral sentinel), E9 (no platform/vendor/POSIX nouns in required positions), E10 (no bulk payload outside `T.DataHandle`), E12 (one canonical home per type name), E13 (sequential, in-order ordinals), E15–E18 (agent tool authority: no authority snapshot, no blanket grant, least-privilege scope, revocation honored).
+Gate status at the same run: `python3 scripts/validate.py` — parsed 89 schemas, exit 0, `PASSED` (every enforced rule clean; E8–E18 at zero tree-wide, with three measured-but-not-blocking REPORT hits — E6/E7 on `ChromeEvent` and E7 on `ChromeKey` in `compositor.capnp`). The rules: E1 (zero enums in `ai.capnp`), E2 (no bulk lists in `ai.capnp`), E4 and E14 (all interfaces reachable), E6 (every union carries an extension point), E7 (every struct carries an open extension point), E8 (every enum opens with a neutral sentinel), E9 (no platform/vendor/POSIX nouns in required positions), E10 (no bulk payload outside `T.DataHandle`), E12 (one canonical home per type name), E13 (sequential, in-order ordinals), E15–E18 (agent tool authority: no authority snapshot, no blanket grant, least-privilege scope, revocation honored).
 
 ---
 
@@ -150,4 +150,4 @@ Identity, secrecy, cryptography — and the intelligence contracts. Two files an
 
 ---
 
-*This index is generated from the tree, not from memory: 89 files in `schema/`, 303 `interface` declarations, and every name above verified against the schema it names. When the tree changes, this document is regenerated — never hand-edited.*
+*This index is generated from the tree, not from memory: 89 files in `schema/`, 311 `interface` declarations, and every name above verified against the schema it names. When the tree changes, this document is regenerated — never hand-edited.*

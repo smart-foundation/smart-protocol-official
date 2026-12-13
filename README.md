@@ -17,6 +17,9 @@ DESIGN_PRINCIPLES.md   the doctrine, with the validator's rule table
 
 Everything here is checkable. The counts are mechanical, the interface names are parsed, and the gate runs on every change.
 
+The Rust bindings generated from this contract live in
+[smart-protocol-rs](https://github.com/smart-foundation/smart-protocol-rs).
+
 ## Why it exists
 
 Applications and operating systems are moats. The durable value of every computing era lives in its contracts — TCP/IP, HTTP, SQL, CSS, POSIX outlived every product that fought them. This repository is the contract layer for the era after apps: the stage everything else is built on. It is not a library, not a daemon, not an OS. It is the agreement that makes all of those replaceable.
@@ -60,7 +63,7 @@ A human typing a command and an agent calling over the network hold the same ref
 
 ## Current state — honestly
 
-- **89 schemas**, 311 interfaces, 52,042 lines. All compile (`capnp compile`, 89/89). The validator gate is green: `python3 scripts/validate.py` exits 0, with every rule — E1 through E18 — at zero tree-wide, including E12, one canonical home per type name, which the 2026-10-10 integration pass closed by resolving all 36 cross-file duplicates. The 1,041 E7/E8/E10/E11/E12 residuals that remained after that pass were closed in the clean-up wave of 2026-12-08: every struct carries an open extension point, every enum opens with a neutral sentinel, every bulk payload is a `T.DataHandle`, and the six E11 positions are documented exemptions in `scripts/validate.py`.
+- **89 schemas**, 311 interfaces, 52,042 lines. All compile (`capnp compile`, 89/89). The validator gate exits 0 (PASSED: every enforced rule clean; E8–E18 at zero tree-wide, with three measured-but-not-blocking REPORT hits — E6 and E7 on `ChromeEvent`, E7 on `ChromeKey`, all in `compositor.capnp`). E12 — one canonical home per type name — was closed by the 2026-10-10 integration pass, which resolved all 36 cross-file duplicates. The 1,041 E7/E8/E10/E11/E12 residuals that remained after that pass were closed in the clean-up wave of 2026-12-08: every struct carries an open extension point, every enum opens with a neutral sentinel, every bulk payload is a `T.DataHandle`, and the six E11 positions are documented exemptions in `scripts/validate.py`.
 - **In progress:** the CLI and library backends. This repository is the contract, the doctrine, and the gate — the runtimes that speak it are being built, and every product the company ships will speak this contract.
 - **The 2026-10-10 revamp** rewrote all 89 schemas against the doctrine: four files deleted or absorbed (`ipc-message`, `filesystem`, `surface`, `textinput`), one imported (`gpu`), every technology museum demolished, every second authority grammar removed. Every claim in that sentence is checkable mechanically: the deletion is visible in the schema set, and `scripts/validate.py` enforces the doctrine on every change.
 
@@ -130,14 +133,23 @@ python3 scripts/validate.py
 # E1 enums in ai.capnp            : 0
 # E2 bulk lists in ai.capnp       : 0
 # E4 interfaces unreachable (all) : 0 reported
-# E6 hits (all schemas)        : 0
+# E6 hits (all schemas)        : 1
+# E7 hits (all schemas)        : 2
+# E8 hits (all schemas)        : 0
 # E9 hits (all schemas)        : 0
-# E10 hits (all schemas)        : 59
-# E12 hits (all schemas)        : 1
+# E10 hits (all schemas)        : 0
+# E11 hits (all schemas)        : 0
+# E12 hits (all schemas)        : 0
 # E13 hits (all schemas)        : 0
 # E14 hits (all schemas)        : 0
-# --- REPORTED (not blocking, 1049) ---
-# (full list of E7/E8/E10/E11 residuals; exit status 0)
+# E15 hits (all schemas)        : 0
+# E16 hits (all schemas)        : 0
+# E17 hits (all schemas)        : 0
+# E18 hits (all schemas)        : 0
+# --- REPORTED (not blocking, 3) ---
+#   E6 compositor.capnp:1358 struct ChromeEvent union has no unknown/custom variant (has ['none', 'press', 'key', 'pointer'])
+#   E7 compositor.capnp:1358 struct ChromeEvent has no open extension point (no T.StringMap field, no custom field, no custom/unknown union)
+#   E7 compositor.capnp:1371 struct ChromeKey has no open extension point (no T.StringMap field, no custom field, no custom/unknown union)
 ```
 
 Implementing a backend? See `docs/implementer.md` (5-step process, per-language notes, honesty model).
