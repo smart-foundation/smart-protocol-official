@@ -60,7 +60,7 @@ A human typing a command and an agent calling over the network hold the same ref
 
 ## Current state — honestly
 
-- **89 schemas**, 309 interfaces, 51,285 lines. All compile (`capnp compile`, 89/89). The validator gate is green: `python3 scripts/validate.py` exits 0, with every rule — E1 through E18 — at zero tree-wide, including E12, one canonical home per type name, which the 2026-10-10 integration pass closed by resolving all 36 cross-file duplicates. The 1,041 E7/E8/E10/E11/E12 residuals that remained after that pass were closed in the clean-up wave of 2026-12-08: every struct carries an open extension point, every enum opens with a neutral sentinel, every bulk payload is a `T.DataHandle`, and the six E11 positions are documented exemptions in `scripts/validate.py`.
+- **89 schemas**, 311 interfaces, 52,042 lines. All compile (`capnp compile`, 89/89). The validator gate is green: `python3 scripts/validate.py` exits 0, with every rule — E1 through E18 — at zero tree-wide, including E12, one canonical home per type name, which the 2026-10-10 integration pass closed by resolving all 36 cross-file duplicates. The 1,041 E7/E8/E10/E11/E12 residuals that remained after that pass were closed in the clean-up wave of 2026-12-08: every struct carries an open extension point, every enum opens with a neutral sentinel, every bulk payload is a `T.DataHandle`, and the six E11 positions are documented exemptions in `scripts/validate.py`.
 - **In progress:** the CLI and library backends. This repository is the contract, the doctrine, and the gate — the runtimes that speak it are being built, and every product the company ships will speak this contract.
 - **The 2026-10-10 revamp** rewrote all 89 schemas against the doctrine: four files deleted or absorbed (`ipc-message`, `filesystem`, `surface`, `textinput`), one imported (`gpu`), every technology museum demolished, every second authority grammar removed. Every claim in that sentence is checkable mechanically: the deletion is visible in the schema set, and `scripts/validate.py` enforces the doctrine on every change.
 
@@ -162,8 +162,5 @@ Implementation guide: `docs/implementer.md` (minimum viable implementation, 5-st
 
 ## License
 
-Source-available. The licence decision is the foundation's to publish, and it
-is not made here yet: no file in this repository grants a copyright licence,
-and an earlier README that claimed MIT OR Apache-2.0 was a mistake published
-without the owner's decision. Everything needed to read, build and check the
-contract is in the repository.
+Source available under the Business Source License 1.1 (BUSL-1.1); see
+[`LICENSE`](LICENSE).
