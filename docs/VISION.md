@@ -93,7 +93,7 @@ A vision without falsifiable conditions is marketing. These are the conditions.
 
 | | State |
 |---|---|
-| The contract: 89 schemas, 311 interfaces, one wire format | **Built.** Compiles clean; gate green. |
+| The contract: 90 schemas, 308 interfaces, one wire format | **Built.** Compiles clean; gate green. |
 | The gate: E1–E18 over a real parser | **Built.** Runs on every change. |
 | Backends that speak the contract | **In progress.** A backend consumes the contract; none is privileged by it. |
 | CLI and library backends | **In progress.** |

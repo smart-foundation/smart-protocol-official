@@ -42,7 +42,7 @@ ordinal-based evolution model that makes permanence mechanical.
 Yes, partially — and this is the most important honesty boundary in the
 repository.
 
-- **The contract**: complete. 89 schemas, 311 interfaces, compiles clean.
+- **The contract**: complete. 90 schemas, 308 interfaces, compiles clean.
 - **The gate**: complete and running.
 - **Backends**: the runtimes that speak the contract are in progress. A
   backend consumes the contract; it is never privileged by it.
