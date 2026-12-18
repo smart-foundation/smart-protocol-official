@@ -176,7 +176,7 @@ Behind the handshake, work is expressed as a reference plus a commit:
 
 ## 6 · The three shapes of every call
 
-Three patterns recur across all 89 files. Once you have read them in one
+Three patterns recur across all 90 files. Once you have read them in one
 schema, you have read them in all of them.
 
 ### Ungated discovery, gated acquisition

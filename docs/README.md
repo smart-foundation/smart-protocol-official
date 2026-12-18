@@ -53,7 +53,7 @@ why you are here.
 | [`MANIFESTO.md`](MANIFESTO.md) | The argument: why contracts outlive products, and the refusals that make this one durable |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How a system is assembled: handoff, kernel, init, service plane, domains |
 | [`TIMELESSNESS.md`](TIMELESSNESS.md) | The long argument for the negative constraints, and what the tree gave up for them |
-| [`SCHEMAS.md`](SCHEMAS.md) | The catalog: 89 files, counted, grouped by job |
+| [`SCHEMAS.md`](SCHEMAS.md) | The catalog: 90 files, counted, grouped by job |
 | [`VERIFICATION.md`](VERIFICATION.md) | What the gate checks, what it currently reports, and every residual by name |
 | [`implementer.md`](implementer.md) | How to build a conforming backend |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to propose a schema change |

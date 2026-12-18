@@ -23,7 +23,7 @@ schemas.
 
 ## Types and data
 
-**Schema** — one `.capnp` file in `schema/`. 89 exist. Each opens with an
+**Schema** — one `.capnp` file in `schema/`. 90 exist. Each opens with an
 argument for its own existence: the boundary it defines, what is opaque, what
 was deleted and why.
 

@@ -2,14 +2,14 @@
 
 **The system contract for the post-app era.**
 
-Smart-protocol is 89 Cap'n Proto schemas that define how every component of a computer — kernel, bootloader, drivers, filesystems, display, security, AI — talks to every other component, so that any two implementations of any component interoperate without coordination, forever. The contract is the design; the implementations are disposable. Authority is a reference you hold, gated once at acquisition. Bulk data is a buffer handle, never a copy. And nothing on the wire names today's technology — which is why a backend built in 2046 satisfies the same schema unmodified. One wire format from the kernel's first instruction to an agent's last tool call; six shapes of the same contract (library, CLI, IPC, file, network, script), none of them primary.
+Smart-protocol is 90 Cap'n Proto schemas that define how every component of a computer — kernel, bootloader, drivers, filesystems, display, security, AI — talks to every other component, so that any two implementations of any component interoperate without coordination, forever. The contract is the design; the implementations are disposable. Authority is a reference you hold, gated once at acquisition. Bulk data is a buffer handle, never a copy. And nothing on the wire names today's technology — which is why a backend built in 2046 satisfies the same schema unmodified. One wire format from the kernel's first instruction to an agent's last tool call; six shapes of the same contract (library, CLI, IPC, file, network, script), none of them primary.
 
 ---
 
 ## What is in this repository
 
 ```
-schema/      89 .capnp schemas — the contract itself, with the doctrine in every header
+schema/      90 .capnp schemas — the contract itself, with the doctrine in every header
 scripts/     validate.py (the E1–E18 gate), check.sh (compile check), regenerate.sh
 docs/        SCHEMAS.md (the catalog), TIMELESSNESS.md, MANIFESTO.md
 DESIGN_PRINCIPLES.md   the doctrine, with the validator's rule table
@@ -65,7 +65,7 @@ A human typing a command and an agent calling over the network hold the same ref
 
 - **90 schemas**, 308 interfaces, 51,364 lines. All compile (`capnp compile`, 90/90). The validator gate exits 0 (PASSED: every enforced rule clean; E8–E18 at zero tree-wide). E12 — one canonical home per type name — was closed by the 2026-10-10 integration pass, which resolved all 36 cross-file duplicates. The 1,041 E7/E8/E10/E11/E12 residuals that remained after that pass were closed in the clean-up wave of 2026-12-08: every struct carries an open extension point, every enum opens with a neutral sentinel, every bulk payload is a `T.DataHandle`, and the six E11 positions are documented exemptions in `scripts/validate.py`.
 - **In progress:** the CLI and library backends. This repository is the contract, the doctrine, and the gate — the runtimes that speak it are being built, and every product the company ships will speak this contract.
-- **The 2026-10-10 revamp** rewrote all 89 schemas against the doctrine: four files deleted or absorbed (`ipc-message`, `filesystem`, `surface`, `textinput`), one imported (`gpu`), every technology museum demolished, every second authority grammar removed. Every claim in that sentence is checkable mechanically: the deletion is visible in the schema set, and `scripts/validate.py` enforces the doctrine on every change.
+- **The 2026-10-10 revamp** rewrote every schema against the doctrine: four files deleted or absorbed (`ipc-message`, `filesystem`, `surface`, `textinput`), one imported (`gpu`), every technology museum demolished, every second authority grammar removed. Every claim in that sentence is checkable mechanically: the deletion is visible in the schema set, and `scripts/validate.py` enforces the doctrine on every change.
 
 ## How the contract stays forever
 
@@ -97,7 +97,7 @@ A human typing a command and an agent calling over the network hold the same ref
 | E13 | Interface method ordinals sequential and declared in order |
 | E14 | Every interface reachable; no declared type unreferenced |
 
-E1–E5 are hard ERRORs for the gold standard and REPORT elsewhere; E6–E14 are measured tree-wide. Current run: 89 schemas parsed, exit 0, E1/E2/E4/E9 at zero across the whole tree.
+E1–E5 are hard ERRORs for the gold standard and REPORT elsewhere; E6–E14 are measured tree-wide. Current run: 90 schemas parsed, exit 0, E1/E2/E4/E9 at zero across the whole tree.
 
 ## What a schema looks like
 
@@ -129,7 +129,7 @@ Then run the gate (exits 0 on success):
 
 ```bash
 python3 scripts/validate.py
-# Schemas parsed: 89 (88 besides ai.capnp)
+# Schemas parsed: 90 (89 besides ai.capnp)
 # E1 enums in ai.capnp            : 0
 # E2 bulk lists in ai.capnp       : 0
 # E4 interfaces unreachable (all) : 0 reported

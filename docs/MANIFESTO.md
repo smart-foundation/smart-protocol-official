@@ -12,7 +12,7 @@ Every computing era is remembered by its contracts, not its products.
 
 The applications and operating systems of each era were fought-over moats — walled gardens whose owners won for a decade and then lost to the next garden. But the durable value of every era never lived in the moat. It lived in the contract. TCP/IP outlived every network operating system that fought it. HTTP outlived every browser that carried it. SQL outlived every database company that implemented it. CSS outlived every rendering engine. POSIX outlived every workstation vendor. The products were theater. The contracts were the stage, and the stage survived the theater.
 
-Smart-protocol is the system contract for the post-app era. Not an application platform. Not an operating system. The layer everything else is built on: 89 Cap'n Proto schemas defining how every component of a computer — kernel, bootloader, hardware abstraction, drivers, filesystems, display, security, intelligence — talks to every other component. From the kernel's first instruction to an agent's last tool call, there is one wire format, one authority model, one evolution rule.
+Smart-protocol is the system contract for the post-app era. Not an application platform. Not an operating system. The layer everything else is built on: 90 Cap'n Proto schemas defining how every component of a computer — kernel, bootloader, hardware abstraction, drivers, filesystems, display, security, intelligence — talks to every other component. From the kernel's first instruction to an agent's last tool call, there is one wire format, one authority model, one evolution rule.
 
 The post-app era has a mechanical meaning, not a fashionable one. When the caller of a system is as likely to be an agent as a person, the contract cannot privilege either. So this protocol does not: the six shapes — library, CLI, IPC, file, network, script — are equal by construction, because the contract does not know which shape is calling. A human typing a command and an agent calling over the network hold the same references, pass the same handles, and hit the same gates. The CLI is not a human concession and the network is not a machine back door. They are the same contract, reached from different doors.
 
@@ -58,7 +58,7 @@ Delegation lives in exactly one place: `capability.capnp`'s `attenuate @2`, `tra
 
 The only hardcoded capability in the system is handle 1: before the kernel enters userspace it places `KernelService` in every process's capability table. Everything else is issued dynamically by `CapabilityService.issue` and delegated through the algebra above. One hardcoded capability in an entire operating system contract. That is the whole security model, stated as an inventory.
 
-The census backs the claim: 24 of the 89 schemas declare a capability-gated root accessor — the AI service, the secret store, the key store, the discovery registry, the sandbox capability admin, the shell interpreter, the file service, and their peers — and in every one of them, the methods behind the gate take no token. Validator rule E11 reads the shape tree-wide, and rule E3 holds the gold standard to it as a hard error. There is exactly one file where a `Capability` parameter is the object under manipulation, and it is `capability.capnp` itself.
+The census backs the claim: 24 of the schemas that existed at the 2026-10-10 revamp declare a capability-gated root accessor — the AI service, the secret store, the key store, the discovery registry, the sandbox capability admin, the shell interpreter, the file service, and their peers — and in every one of them, the methods behind the gate take no token. Validator rule E11 reads the shape tree-wide, and rule E3 holds the gold standard to it as a hard error. There is exactly one file where a `Capability` parameter is the object under manipulation, and it is `capability.capnp` itself.
 
 ### 4. Zero-cost is a rule, not a slogan.
 
@@ -197,7 +197,7 @@ For the reader who wants the argument in file form. Each of these is a single sc
 | The revocation that cascades | `schema/sandbox.capnp` — `capabilityAdmin`, and why holding the sandbox is not the authority to arm it |
 | The shell as a contract | `schema/shell.capnp` — 45 interpreter methods imported from a running OS |
 
-The full catalog, all 89 schemas by domain, is `docs/SCHEMAS.md`. The doctrine in full is `DESIGN_PRINCIPLES.md`; the timelessness argument in full is `docs/TIMELESSNESS.md`. The front door is `README.md`.
+The full catalog, all 90 schemas by domain, is `docs/SCHEMAS.md`. The doctrine in full is `DESIGN_PRINCIPLES.md`; the timelessness argument in full is `docs/TIMELESSNESS.md`. The front door is `README.md`.
 
 And nothing in this document asks to be taken on faith. Count the schemas (`ls schema/`), count the interfaces (`grep -c '^interface' schema/*.capnp`), read the header of any file, run the gate (`python3 scripts/validate.py`), compile the tree (`capnp compile -o- schema/*.capnp`). The claims were checked against those commands when this was written; if a future edit to the tree makes one of them false, the claim is wrong and the document is downstream — regenerate it.
 

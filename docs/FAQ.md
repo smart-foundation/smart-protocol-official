@@ -12,7 +12,7 @@ struct becomes bytes and how a capability travels between processes. It says
 nothing about what a kernel must offer, what a session is, how authority is
 attenuated, or what an AI service may be.
 
-Smart Protocol is the layer above: 89 schemas defining which interfaces exist,
+Smart Protocol is the layer above: 90 schemas defining which interfaces exist,
 what crosses each boundary, and what must never be named. Cap'n Proto is the
 transport and encoding this contract chose; a different encoding would change
 `BINDING_CONVENTIONS.md`, not the architecture.
@@ -51,7 +51,7 @@ repository.
   not yet. That is the next falsifiable milestone, and the one that turns the
   design argument into a demonstrated fact.
 
-## "Why 89 schemas instead of a small core?"
+## "Why 90 schemas instead of a small core?"
 
 Because a contract that omits a domain does not prevent that domain from
 inventing its own contract. The point of covering files, display, audio,
@@ -77,7 +77,7 @@ good at it.
   reference, not a name plus a policy file.
 - **Wayland** defines a display protocol generated from XML. `compositor.capnp`
   defines the same kind of boundary without naming a display server, and makes
-  it one of 89 boundaries sharing vocabulary and authority.
+  it one of 90 boundaries sharing vocabulary and authority.
 - **Fuchsia** is a capability-based OS with its own FIDL contracts. This
   repository is the contract layer, not the OS: any kernel, including one
   shaped like Fuchsia's, can implement it.

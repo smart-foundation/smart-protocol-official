@@ -86,7 +86,7 @@ intent is explicit: **every schema reaches zero in every rule.**
 ## 3. The result on 2026-10-23
 
 ```
-Schemas parsed: 89 (88 besides ai.capnp)
+Schemas parsed: 90 (89 besides ai.capnp)
 E1 enums in ai.capnp            : 0
 E2 bulk lists in ai.capnp       : 0
 E4 interfaces unreachable (all) : 0 reported
