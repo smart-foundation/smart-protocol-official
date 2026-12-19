@@ -20,6 +20,25 @@ Everything here is checkable. The counts are mechanical, the interface names are
 The Rust bindings generated from this contract live in
 [smart-protocol-rs](https://github.com/smart-foundation/smart-protocol-rs).
 
+## Use it today
+
+Both repositories are released. The contract's own tree is at the
+[v0.1.0 release](https://github.com/smart-foundation/smart-protocol-official/releases/tag/v0.1.0);
+the generated Rust bindings are at the
+[smart-protocol-rs v0.1.0 release](https://github.com/smart-foundation/smart-protocol-rs/releases/tag/v0.1.0),
+with the packaged `.crate` attached.
+
+Rust, straight from GitHub, no registry account needed:
+
+```toml
+[dependencies]
+smart-protocol = { git = "https://github.com/smart-foundation/smart-protocol-rs", features = ["std", "domain-ai"] }
+```
+
+Any other language: these `.capnp` files are the contract. Compile them with
+the Cap'n Proto compiler and you are speaking it. There is no second grammar,
+no private extension, no "and for our own build, use this other file".
+
 ## Why it exists
 
 Applications and operating systems are moats. The durable value of every computing era lives in its contracts — TCP/IP, HTTP, SQL, CSS, POSIX outlived every product that fought them. This repository is the contract layer for the era after apps: the stage everything else is built on. It is not a library, not a daemon, not an OS. It is the agreement that makes all of those replaceable.
